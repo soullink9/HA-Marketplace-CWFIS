@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .const import CANADA_BBOX_3978, CONF_MAP_IMAGES, LEGACY_WMS, MAPS, MAX_MAP_BYTES
 from .coordinator import CwfisConfigEntry
 from .entity import CwfisEntity
+from .helpers import read_capped
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,18 +29,6 @@ BASEMAP_OVER = "public:basemap_inside_bndry"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"  # the first 8 bytes of every PNG file
 MAX_ERROR_BYTES = 64 * 1024  # how much of an error response is read to find GeoServer's message
 MAX_ERROR_TEXT = 300  # characters of that message that reach the log
-
-
-async def read_capped(resp, limit: int) -> tuple[bytes, bool]:
-    """Up to `limit` bytes of the response body, and whether that's all of it (stops reading at the limit)."""
-    if resp.content_length is not None and resp.content_length > limit:
-        return b"", False
-    body = bytearray()
-    async for chunk in resp.content.iter_chunked(64 * 1024):
-        body += chunk
-        if len(body) > limit:
-            return bytes(body[:limit]), False
-    return bytes(body), True
 
 
 def server_errors(body: bytes) -> str:
@@ -112,7 +101,9 @@ class CwfisMap(CwfisEntity, ImageEntity):
             "TRANSPARENT": "FALSE",
         }
         session = self.coordinator.session
-        async with session.get(LEGACY_WMS, params=params, timeout=aiohttp.ClientTimeout(total=60)) as resp:
+        # No redirects: a moved server shows up as a failed map (logged once) rather than being followed somewhere else.
+        timeout = aiohttp.ClientTimeout(total=60)
+        async with session.get(LEGACY_WMS, params=params, timeout=timeout, allow_redirects=False) as resp:
             status, content_type = resp.status, resp.content_type
             if status == 200 and content_type == "image/png":
                 body, complete = await read_capped(resp, MAX_MAP_BYTES)

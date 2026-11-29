@@ -1,135 +1,166 @@
 # Contributing to CWFIS
 
 Thanks for helping. [Development](docs/Development.md) is the map of the code: where things live, how the data
-flows, and how to run the simulation. This page has the rules every change keeps and how to release one.
+flows, and how the tests work. This page has the rules every change keeps and how a release is made.
 
 ## Checking a change
 
-```
-python3 -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
+On Python 3.14 (what Home Assistant 2026.11 runs on), from the repository root:
+
+```sh
+python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
+python -m pip install -r requirements_test.txt
 ruff check && ruff format --check
-python3 tests/test_integration.py
-python3 tests/test_release.py
-python3 scripts/build_package.py
+python -m pytest
+python scripts/build_package.py
 ```
 
-These need Python 3.14 and nothing else: CWFIS supports only the latest Home Assistant (2026.11 and newer), which runs
-on 3.14, so that's what the workflows use. `test_release.py` checks the release scripts (any change to `scripts/` or
-the release workflows), and `build_package.py` builds `dist/cwfis.zip` and checks it installs. Gitea's runner runs
-all of these on every push (`.gitea/workflows/test.yml`); on GitHub the same checks run plus Home Assistant's
-`hassfest` and the Marketplace's own checks, which come from GitHub and can only run there.
-[tests/README.md](tests/README.md) lists what each test checks.
+`scripts/install.sh` and `scripts/check.sh` do exactly this, and they're what every workflow runs, so a change that
+passes here passes on Gitea and GitHub too. GitHub additionally runs Home Assistant's `hassfest` and the
+Marketplace's own checks, which come from GitHub and can only run there. [tests/README.md](tests/README.md) lists
+what each test checks.
 
 ## Standards for every change
 
 - **Readable over clever.** Write code a newcomer can follow on the first read. Prefer a few plain lines with a named
   variable to a dense one-liner, a nested conditional expression, or a trick that needs a comment to decode.
 - **Comment the why.** Every function and class has a docstring. Comments explain why the code does something
-  non-obvious (a quirk of the device or service, a Home Assistant rule, a deliberate trade-off), not what each line
-  does.
-- **Keep names consistent.** Follow the names already used in the integration: the same words for
-  the same things, Home Assistant's conventions for entities and config entries, `snake_case` for Python names and
-  `camelCase` for JavaScript.
-- **Keep the docs in step.** When you change a function, class or behaviour, update its docstring, its comments and the
-  pages under `docs/` (and the README) that describe it in the same commit.
-- **Keep the tests green.** Every change keeps existing behaviour and passes all of the tests. When you
-  fix a bug, add the situation that caused it to the tests so it stays fixed.
-- **No new dependencies without approval.** Don't add a third-party library (to a `manifest.json`, a
-  `requirements.txt` or CI) without asking in an issue first. This page says what it already depends on and why.
+  non-obvious (a quirk of the service, a Home Assistant rule, a deliberate trade-off), not what each line does.
+- **Keep names consistent.** The same words for the same things, Home Assistant's conventions for entities and
+  config entries, `snake_case` for Python names and `camelCase` for JavaScript.
+- **Keep the docs in step.** When you change a function, class or behaviour, update its docstring, its comments, the
+  pages under `docs/`, the README and `CHANGELOG.md` in the same commit.
+- **Keep the tests green.** Every change keeps existing behaviour and passes every test. When you fix a bug, add the
+  situation that caused it to the tests so it stays fixed.
+- **No new dependencies without approval.** Don't add a third-party library (to `manifest.json`, the test
+  requirements or CI) without asking in an issue first. The integration has no requirements of its own.
+- **Validate all outside data.** Wrong types, NaN, infinity and impossible values count as missing; one bad record
+  never fails the whole update, and each optional source fails on its own. Requests have a timeout, follow no
+  redirects, accept only the expected content type and stop at a size limit. Never log a raw response or a request's
+  address.
+- **Round locations before they leave Home Assistant**, to two decimal places (about 1 km). Keep full precision only
+  for what's worked out locally, and keep [Privacy](docs/Privacy.md) in step with every request the code makes.
+- **Write down security trade-offs.** When a hardening step is deliberately skipped, say why in
+  [Development](docs/Development.md#quality-scale-and-security-trade-offs).
 
 ### Test layout
 
-The tests use these names:
-
-```
+```text
 tests/
-  stubs.py                stand-ins for Home Assistant and the libraries the integration uses
-  test_integration.py     the real integration against the stand-ins and a fake device or service
-  test_<subject>.py       any other checks (test_engine.py, test_blueprint.py, test_live_proxy.py)
-  test_<subject>_soak.py  a long simulation: it takes a length as an argument, and CI runs a short one
-  fake_<service>.py       a fake device or service, when it's too big to live inside the test
-  requirements.txt        what the tests need beyond Python, if they need anything
+  conftest.py            fixtures: custom integrations enabled, Home and its sensors, the fake servers
+  fakes.py               the fake CWFIS and Open-Meteo servers, test data builders, set-up helpers
+  test_init.py           setup, unload, retrying, entity IDs and names
+  test_config_flow.py    setup and the Configure form, every error
+  test_<platform>.py     one per platform: every entity's state and attributes
+  test_diagnostics.py    the diagnostics download, nothing in TO_REDACT survives
+  test_<subject>.py      other checks (coordinator requests, helpers, the repository)
+  test_release.py        the release scripts and workflows
 ```
 
-Every `test_*.py` is a plain script, not a pytest suite: run it with `python3` from the repository root, and it
-exits non-zero if any check fails.
+Tests use `pytest-homeassistant-custom-component` (pinned exactly in `requirements_test.txt`): set the integration up
+with `MockConfigEntry`, fake the servers with `aioclient_mock` (see `fakes.py`), and read entities through
+`hass.states`, never by calling the integration's internals. They must pass offline.
 
 ### The Marketplace
 
-`hacs.json` at the root is the Marketplace's file: the name it lists and the oldest Home Assistant version the
-integration works with. Keep that version in step with the README's requirements.
+`hacs.json` at the root is the Marketplace's file: the name it lists and the oldest Home Assistant the integration
+runs on, currently `2026.11.0`. The Marketplace hides a release from older Home Assistant installs. That version must
+agree with the README's and [Installation](docs/Installation.md)'s "Needs" lines, the blueprint's `min_version` and
+this section; `tests/test_repository.py` fails if they differ. `hacs.json` doesn't set `zip_release`: the
+Marketplace installs `custom_components/cwfis/` straight from the tagged source.
 
 ### Only the latest Home Assistant
 
 CWFIS targets the current Home Assistant release only. When a new release changes an API, move to the new way and
-raise `homeassistant` in `hacs.json` (and the README) to that release, rather than keeping code for older versions.
-Write for Home Assistant's current conventions: no `from __future__ import annotations` (Python 3.14 evaluates
-annotations lazily), `probatio` rather than `voluptuous` for schemas, and entity names and icons from
-`translations/en.json` and `icons.json` by translation key rather than in the code.
+raise the minimum version (above) to that release, rather than keeping code for older versions. Opt in to new Home
+Assistant behaviour straight away (for example `async_entity_id_changed` in `entity.py`). Write for Home Assistant's
+current conventions: no `from __future__ import annotations`, `probatio` rather than `voluptuous` for schemas, and
+entity names and icons from `translations/en.json` and `icons.json` by translation key.
 
 ## Commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): a type, an optional scope, then a short summary in
-the imperative.
+Use [Conventional Commits](https://www.conventionalcommits.org/): a type, then a short summary in the imperative,
+lower case. A release commit ends its subject with `, release <version>`. The body says in a sentence or two what
+changed for users and why, then lists the changes.
 
-```
-feat: add a diagnostics download
+```text
+feat: show what fires and smoke mean for each zone, release 2026.12.3
 fix: keep the last value when the service is briefly unreachable
 refactor: split the coordinator's update into steps
 docs: explain the safety settings
 test: cover a reply with a missing field
-chore: update the CI actions
+ci: update the pinned actions
 ```
+
+A breaking change (entity IDs, state values, removed options) adds `!` after the type and a `BREAKING CHANGE:`
+paragraph, and opens its changelog entry with a bold **Breaking:** bullet. No AI attribution trailers; the only
+trailer is `Co-authored-by:` for a contributor whose work is applied.
 
 ## Releasing
 
-Gitea is the main copy of this repository. It push-mirrors to GitHub, which is the public copy: the Marketplace
-installs from GitHub's releases, so every link in the docs and release notes points there.
+Gitea is the main copy of this repository. It push-mirrors to GitHub, the public copy: the Marketplace installs from
+GitHub's releases, so every link in the docs and release notes points there.
 
-1. Bump `version` in `custom_components/cwfis/manifest.json`. Versions go up together: there is only this one.
-2. Add the release to the top of [CHANGELOG.md](CHANGELOG.md), under a heading `## X.Y.Z (date)` (move what's under
-   `## Unreleased` into it).
+**Versions are dates**: `YYYY.M.D` without leading zeros (`2026.11.29`), in US Eastern time. A second release on the
+same day adds a fourth number from 2 (`2026.11.29.2`, then `.3`). That's Home Assistant's own format, and it sorts
+correctly in the Marketplace, where a suffix such as `-R2` would be read as a pre-release and sort below the plain
+date. There are no pre-releases. The tag is `v<version>`, and the release title `V<version>`.
+
+To cut a release:
+
+1. Bump `version` in `custom_components/cwfis/manifest.json`. It's the only version number in the project.
+2. Add `## <version>` at the top of [CHANGELOG.md](CHANGELOG.md), moving anything under `## Unreleased` into it:
+   user-facing bullets first, then `### Repository` for what users never see.
 3. Run the checks above.
-4. Commit and push to Gitea, then publish with Gitea's **Release** workflow (`.gitea/workflows/release.yml`),
-   either way:
-   - **Actions → Release → Run workflow**, and enter the version without the `v` (for example `1.2.1`). It
-     creates the tag `v1.2.1` on the commit it releases.
-   - or push a version tag: `git tag v1.2.1 && git push origin v1.2.1`.
+4. Commit on `main`, and tag it: `git tag -a v2026.11.29 -m "CWFIS 2026.11.29"`.
+5. Push both to Gitea together: `git push origin main v2026.11.29`.
 
-   The workflow checks the version matches the manifest and `CHANGELOG.md` (`scripts/release_notes.py`), runs every
-   check, builds `cwfis.zip` and checks it installs as `custom_components/cwfis/` (`scripts/build_package.py`), and
-   publishes the release on Gitea with the zip and notes: install steps, then that version's changelog section
-   (`scripts/publish_gitea_release.py`). A version with a suffix (`-beta`) is published as a pre-release. If any
-   check fails, nothing is published. Running it again for the same version updates the release and replaces its
-   zip.
+Then, without anything else to do:
 
-5. Gitea's push mirror then sends the commits and the new tag to GitHub, at its next push (every 8 hours). Every push
-   from it starts GitHub's own **Release** workflow (`.github/workflows/release.yml`), which publishes each version
-   tag that has no GitHub release yet: the same checks, then the same files (the builds are repeatable, byte for
-   byte), title and notes, so GitHub's releases match Gitea's. The Marketplace picks it up from GitHub. If GitHub is
-   down, the mirror catches up later; the Gitea release is already done. Don't make releases or tags on GitHub
-   itself: the mirror deletes tags Gitea doesn't have, and GitHub follows Gitea on its own.
+- **Gitea's Release workflow** (`.gitea/workflows/release.yml`) checks the tag is a date version that matches the
+  manifest and the changelog (`scripts/release_notes.py`), runs every check, builds `cwfis.zip`, and publishes the
+  Gitea release with the zip and notes: install steps, then that version's changelog. If anything fails, nothing is
+  published. **Actions → Release → Run workflow** with the version does the same, creating the tag.
+- **The push mirror** sends the commits and tag to GitHub, at once if "sync when commits are pushed" is on, and at
+  least every 8 hours.
+- **GitHub's Release workflow** (`.github/workflows/release.yml`) runs on every push from the mirror and publishes
+  each version tag that has no GitHub release yet, oldest first: the same checks, then the same files (the builds
+  are repeatable, byte for byte), title and notes. The Marketplace picks it up from there.
 
-The Gitea workflows use no actions (`actions/checkout` and the like download from GitHub): each job runs in a plain
-image from Docker Hub (`python:3.14-bookworm`) and fetches the code from Gitea with git, so testing and releasing
-keep working when GitHub can't be reached. Only `ruff` comes from PyPI.
+A change that touches only documentation (the README, `docs/`, this page and the other root `.md` files) isn't a
+release: commit it on `main` as `docs: ...` with no version bump and no tag. Add a bullet under `## Unreleased` →
+`### Repository` in the changelog only if readers should notice it; the next release takes it in.
 
-Everything CI runs from outside the repository is pinned, so an upstream change can't slip into a run that can
-publish a release: GitHub actions by commit SHA (the tag or branch it was taken from is in a comment), the Gitea
-image by digest, and `ruff` by version and hash in `requirements-ci.txt`. To update one, look up the new SHA, digest
-or version yourself, check what changed, and replace it everywhere it appears (`grep -rn` for the old value).
-No telemetry, ever: nothing in the integration, CI or its tools may send analytics or usage data. Every workflow sets
-`GH_TELEMETRY: "false"` and `DO_NOT_TRACK: "1"` at the top (`tests/test_release.py` checks it); keep them in a new
-workflow, and turn off any telemetry a new tool has. GitHub's release workflow grants write access only to the job that publishes, and no checkout keeps the token. When the runner's jobs can't reach Gitea at
-its public address (a runner on the same Docker network as Gitea, say), set an Actions variable `GITEA_INTERNAL_URL`
-to the address they can reach (`http://gitea-server:3000`); both workflows and the publish script use it.
+**Pinning.** Everything CI uses from outside the repository is pinned, so an upstream change can't slip into a run
+that publishes a release: GitHub actions by commit SHA (the tag or branch in a comment), the Gitea image by digest,
+ruff by version and hash in `requirements-ci.txt`, and the test requirements exactly. To update one, look up the new
+SHA, digest or version, check what changed (and whether it adds telemetry), replace every occurrence (`grep -rn` the
+old value), and ship it as a release.
 
-Keep every tag on Gitea: the push mirror makes GitHub's tags match Gitea's, so a tag missing from Gitea is deleted on
-GitHub, and the GitHub release on it turns into a draft.
+**No telemetry, ever.** Nothing in the integration, the tests or CI may send analytics or usage data. Every workflow
+sets `GH_TELEMETRY: "false"` and `DO_NOT_TRACK: "1"` at the top (`tests/test_release.py` checks it); keep them in a
+new workflow, and turn off any telemetry a new tool has. Workflows that run on pull requests fetch the code with plain
+`git`, because `actions/checkout` sends GitHub a report there that can't be turned off.
+
+**Gitea's runner.** The Gitea workflows use no actions, run their steps with bash, and call the same scripts as
+GitHub's. When the runner's jobs can't reach Gitea at its public address, set an Actions variable
+`GITEA_INTERNAL_URL` to the address they can reach (`http://gitea-server:3000`). If your Gitea ignores workflow
+`permissions:`, set the repository's default Actions token to read-only and add a `RELEASE_TOKEN` secret that can
+only create releases.
+
+**Keep every tag on Gitea.** The push mirror makes GitHub's tags match Gitea's, so a tag deleted on Gitea is deleted
+on GitHub too, and its GitHub release turns into a draft. Never move or delete a pushed tag; fix forward with a new
+release. Don't make tags or releases on GitHub either: GitHub follows Gitea.
+
+**A release doesn't appear on GitHub?** Check that the mirror has synced (Gitea: **Settings → Repository → Mirror
+settings → Synchronize now**), then look at GitHub's Release workflow run. When more than three tags arrive in one
+push, GitHub starts no tag workflow at all, which is why the workflow also runs on every push to `main` and publishes
+every missing release. **Actions → Release → Run workflow** on GitHub retries straight away.
 
 ## Reporting bugs
 
-[Open an issue](https://github.com/soullink9/HA-Marketplace-CWFIS/issues/new/choose) with your Home Assistant version, the integration's version,
-what you did and what you expected. The log helps: **Settings → System → Logs**, search for `cwfis`.
+[Open an issue](https://github.com/soullink9/HA-Marketplace-CWFIS/issues/new/choose) with your Home Assistant
+version, the integration's version, what you did and what you expected. The log helps (**Settings → System → Logs**,
+search for `cwfis`), and so does the diagnostics download, which hides your location.
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).

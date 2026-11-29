@@ -1,4 +1,4 @@
-"""Small pure helper functions (no Home Assistant state, easy to test on their own)."""
+"""Small helper functions with no Home Assistant state, easy to test on their own."""
 
 from math import atan2, ceil, cos, degrees, floor, isfinite, radians, sin
 
@@ -7,6 +7,7 @@ from homeassistant.util.location import distance
 from .const import (
     CA_AQHI,
     FIRE_YEARS,
+    LOCATION_DECIMALS,
     MAX_FIRE_SIZE_HA,
     MAX_GEOMETRY_DEPTH,
     MAX_TEXT,
@@ -14,6 +15,39 @@ from .const import (
     US_AQI,
     WATCH_DANGER_LEVELS,
 )
+
+
+def rounded(lat: float, lon: float) -> tuple[float, float]:
+    """A location as it may be sent to an outside server: rounded to about 1 km (LOCATION_DECIMALS)."""
+    return round(lat, LOCATION_DECIMALS), round(lon, LOCATION_DECIMALS)
+
+
+async def read_capped(resp, limit: int) -> tuple[bytes, bool]:
+    """Up to `limit` bytes of the response body, and whether that's all of it (stops reading at the limit)."""
+    if resp.content_length is not None and resp.content_length > limit:
+        return b"", False
+    body = bytearray()
+    async for chunk in resp.content.iter_chunked(64 * 1024):
+        body += chunk
+        if len(body) > limit:
+            return bytes(body[:limit]), False
+    return bytes(body), True
+
+
+def error_reason(err: BaseException) -> str:
+    """A short, safe description of a failed request for the log and error messages.
+
+    aiohttp's own messages include the full URL with its query string, which for the zone requests holds a
+    location, so only the HTTP status or the kind of error is kept.
+    """
+    status = getattr(err, "status", None)
+    if isinstance(status, int):
+        return f"HTTP {status}"
+    if isinstance(err, TimeoutError):
+        return "timed out"
+    if isinstance(err, ValueError) and not type(err).__module__.startswith("aiohttp"):
+        return str(err)[:200]  # our own checks: "response isn't JSON", "response is larger than ..."
+    return type(err).__name__
 
 
 def km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

@@ -7,14 +7,18 @@ This page explains how the code fits together. How to check a change and how to 
 ```text
 README.md                 the front page; CHANGELOG.md and CONTRIBUTING.md sit next to it
 docs/                     every other page
-scripts/                  the release helpers both release workflows use (see Tests and releases below)
+scripts/                  the checks and release helpers every workflow runs (see Tests and releases below)
 .gitea/workflows/         tests and releases on Gitea, the main copy (no GitHub needed)
 .github/workflows/        GitHub's checks (hassfest, the Marketplace's) and its copy of each release
+requirements_test.txt     what the tests install: pytest-homeassistant-custom-component
 tests/
 ├── README.md                   what each test checks
-├── stubs.py                    stand-ins for Home Assistant and aiohttp
-├── test_integration.py         offline simulation of the integration
-└── test_release.py             the release scripts, publishing against a fake Gitea
+├── conftest.py                 shared fixtures: Home and its sensors, the fake servers
+├── fakes.py                    the fake CWFIS and Open-Meteo servers, test data builders
+├── test_<platform>.py          one per platform (sensor, binary_sensor, event, geo_location, image)
+├── test_init.py, test_config_flow.py, test_coordinator.py, test_diagnostics.py, test_helpers.py
+├── test_repository.py          translations, the blueprint, versions and links across the repository
+└── test_release.py             the release scripts and workflows, publishing against a fake Gitea
 custom_components/cwfis/
 ├── LICENSE                     MIT, the same as the repository's
 ├── __init__.py                 setup and unload
@@ -29,6 +33,7 @@ custom_components/cwfis/
 ├── geo_location.py             map markers
 ├── image.py                    map images
 ├── config_flow.py              setup and the Configure form
+├── diagnostics.py              the diagnostics download, every location detail redacted
 ├── translations/en.json        entity names, Configure form text and event types
 ├── icons.json                  entity icons, by translation key
 └── brand/                      integration icon (icon.png, icon@2x.png)
@@ -41,7 +46,8 @@ custom_components/cwfis/
 3. Every other source is optional and wrapped in `_optional()`: fires known at midnight (for Reported today), prescribed burns, last year's numbers (cached for the day) and the Open-Meteo forecast. A failure there sets only its own value to `None`, which shows as "unknown".
 4. For Home and each watch zone, `_zone_data()` fetches hotspots, perimeters and fire danger around that zone. It also works out the distance and bearing to every active fire. The small module-level helpers `_perimeter_distances()` and `_danger_codes()` turn the raw perimeter and danger layers into numbers, and `_by_province()` builds the per-agency totals.
 5. Server data is untrusted. A response that isn't a GeoJSON feature collection counts as a failed request (`_wfs()`). Inside one, every fire record goes through `helpers.clean_fire()`, which turns a field with the wrong type or an impossible value (NaN, infinity, a huge number, `true` where a number belongs) into `None`, and every other number goes through `helpers.number()` with its range. The limits are in `const.py` (`MAX_FIRE_SIZE_HA`, `MAX_PM25`, `MAX_GEOMETRY_DEPTH`, `MAX_PERIMETER_VERTICES`, `MAX_MAP_BYTES`). A bad record or value is skipped, never fatal; add a case to the "Hostile data" scenario when a new one turns up.
-6. Everything is returned as one plain dict, `coordinator.data`. Every entity reads from it, so the servers are queried once per update no matter how many entities there are.
+6. Every request goes through `_get_json()`: a timeout, no redirects (a moved server is a failed request), HTTP 200 with a JSON content type, and a size limit (`MAX_WFS_BYTES`, `MAX_FORECAST_BYTES`). At most `MAX_PARALLEL_REQUESTS` run at once. Home and each zone are rounded with `helpers.rounded()` before they go into a request; distances use the exact location. How each request went is kept in `coordinator.last_requests` for the diagnostics download. Failures are logged and reported with `helpers.error_reason()`, which never includes the request's address.
+7. Everything is returned as one plain dict, `coordinator.data`. Every entity reads from it, so the servers are queried once per update no matter how many entities there are.
 
 ## The data dict
 
@@ -66,7 +72,7 @@ in `icons.json`, under `entity.<platform>.<translation key>`:
   unique ID `<entry id>_<code>_<key>`.
 
 Unique IDs and the English names must never change: a new install's entity IDs come from the names.
-`tests/test_integration.py` fails if either does, or if an entity has no name or icon.
+`tests/test_init.py` fails if either does, or if an entity has no name or icon.
 
 Map markers (`geo_location`) have no unique ID, by Home Assistant's design. They're created and removed on every update, so they never leave orphaned entities behind.
 
@@ -83,12 +89,25 @@ To see what a layer contains, request `...?SERVICE=WFS&VERSION=2.0.0&REQUEST=Get
 ## Testing
 
 ```bash
-python3 tests/test_integration.py
-python3 tests/test_release.py
-python3 scripts/build_package.py
+python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
+python -m pip install -r requirements_test.txt
+scripts/check.sh
 ```
 
-This runs in plain Python with no Home Assistant install. It stands in for Home Assistant and the servers with small fakes, sets the integration up, reads every entity the way the frontend does, and checks the results across eight scenarios. When adding a scenario, give it fake server data and the values you expect.
+The tests run a real Home Assistant inside pytest (`pytest-homeassistant-custom-component`). They set the integration up the way Home Assistant does, fake the CWFIS and Open-Meteo servers at the HTTP layer (`tests/fakes.py`), and read what Home Assistant shows through `hass.states`. Nothing touches the network. Home is a random spot on every run, and everything else is placed relative to it; the seed is in pytest's header, and `CWFIS_TEST_SEED=<seed>` replays a run. When a real-world data problem turns up, add the server data that caused it and the states you expect.
+
+`pytest-homeassistant-custom-component` follows Home Assistant's releases with a delay. Until a version for the current release exists, the tests run on the newest one that works (named in `requirements_test.txt`), and each release is also tried on a real Home Assistant.
+
+## Quality scale and security trade-offs
+
+Home Assistant's integration quality scale is the checklist for reviews. The rules that don't apply, and why:
+
+- **Authentication, reauthentication, reconfiguring:** the data is public and needs no account or address; everything adjustable is on the Configure form, and Home's location comes from Home Assistant itself.
+- **Discovery, devices that come and go:** there's one service device; map markers come and go with the fires, without the entity registry, by Home Assistant's design for `geo_location`.
+- **Config entry migrations:** the entry is still at version 1 and keeps nothing in `entry.data`. A change to what the options hold bumps the version and adds a step to `async_migrate_entry`.
+- **A "Verify SSL" option:** every server is a public HTTPS service with a valid certificate, so verification is always on.
+- **Blocking private network addresses:** the servers are fixed public addresses in `const.py`, never typed in by the user.
+- **The raw server responses in diagnostics:** the fire layers run to megabytes of public data, so the download keeps each request's status, size and error instead (`coordinator.last_requests`), and the parsed results.
 
 ## Tests and releases: the files
 
@@ -96,6 +115,8 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 
 | File | What it does |
 |---|---|
+| `scripts/install.sh` | Installs what the checks need from PyPI: ruff (pinned by hash) and `requirements_test.txt` |
+| `scripts/check.sh` | Every check: ruff, the tests, and building and checking the zip. Each workflow runs it, so Gitea and GitHub check the same way |
 | `.gitea/workflows/test.yml` | Runs every check on each push to Gitea (lint, the tests and building the zip, on Python 3.14), with no actions downloaded from GitHub |
 | `.gitea/workflows/release.yml` | Publishes a release on Gitea (Run workflow button, or a pushed version tag); its tag then reaches GitHub through the push mirror |
 | `.github/workflows/release.yml` | After any push from Gitea's mirror (or from its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |
@@ -105,5 +126,6 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 | `scripts/build_package.py` | Builds `dist/cwfis.zip`, the same bytes every time, and checks it with `check_package.py` |
 | `scripts/check_package.py` | Checks the zip the way it gets installed: one `cwfis/` folder, a manifest for that domain at the repository's version, the icon, exactly the integration's files |
 | `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads its files, through Gitea's API (standard library only) |
-| `scripts/plan_github_releases.py` | Used by the GitHub release workflow: lists the version tags GitHub has no published release for yet, oldest first, and which one becomes "Latest" (standard library only) |
-| `tests/test_release.py` | Tests all five scripts, publishing against a fake Gitea server |
+| `scripts/plan_github_releases.py` | Used by the GitHub release workflow: lists the version tags GitHub has no published release for yet, oldest first by version number, and which one becomes "Latest" (standard library only) |
+| `scripts/publish_github_release.sh` | Publishes one GitHub release with `gh`, on the tag Gitea sent and never creating one |
+| `tests/test_release.py` | Tests the release scripts, publishing against a fake Gitea server, and checks the workflows: no telemetry, bash, no actions on Gitea, pinned actions on GitHub |

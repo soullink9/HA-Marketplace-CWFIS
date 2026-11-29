@@ -10,6 +10,8 @@
 #   2. release: for each of them, oldest first, checks out the tag, runs every check, builds the same files Gitea
 #      built (the builds are repeatable, byte for byte) and publishes them with the same title and notes.
 # Actions tab → Release → Run workflow does the same straight away, without waiting for the mirror.
+# The checks and the publishing are scripts in scripts/, the same ones Gitea's workflows run where they can be.
+# actions/checkout is fine here: this workflow never runs on pull requests.
 # It never creates a tag: the mirror deletes tags Gitea doesn't have, so a tag made here wouldn't last.
 name: Release
 
@@ -19,13 +21,16 @@ on:
     tags: ["v*.*.*", "V*.*.*"]
   workflow_dispatch:
 
-# Nothing by default; each job asks for only what it needs, and only the release job can write.
-# No telemetry from any tool a job runs: GitHub CLI (gh) sends usage telemetry unless told not to, and
-# DO_NOT_TRACK is the common opt-out other tools honour. tests/test_release.py checks every workflow sets both.
 env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
   GH_TELEMETRY: "false"
   DO_NOT_TRACK: "1"
 
+defaults:
+  run:
+    shell: bash
+
+# Nothing by default; each job asks for only what it needs, and only the release job can write.
 permissions: {}
 
 # One run at a time: a mirror push that moves main and brings a tag starts this twice, and the second run then
@@ -73,7 +78,7 @@ jobs:
           persist-credentials: false
           ref: ${{ matrix.tag }} # the release is built from its tag, as on Gitea
 
-      # CWFIS needs Home Assistant 2026.11 or newer, which runs on Python 3.14, so that's what the tests use
+      # CWFIS needs Home Assistant 2026.11 or newer, which runs on Python 3.14, so that's what the checks use
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -85,35 +90,17 @@ jobs:
         run: python3 scripts/release_notes.py "$TAG" "$GITHUB_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
       - name: Install what the checks need
-        run: 'python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt'
+        run: scripts/install.sh
 
-      - name: Lint and format (ruff)
-        run: ruff check && ruff format --check
-
-      - name: Run every test
-        run: |
-          python3 tests/test_integration.py
-          python3 tests/test_release.py
-
-      # The asset keeps the same name in every release: .../releases/latest/download/cwfis.zip relies on it.
-      - name: Build cwfis.zip, and check it installs as custom_components/cwfis/
-        run: python3 scripts/build_package.py
+      # Lint, every test, then the zip: the asset keeps the same name in every release, which
+      # .../releases/latest/download/cwfis.zip relies on.
+      - name: Lint, test, and build and check cwfis.zip
+        run: scripts/check.sh
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ matrix.tag }}
+          TAG: ${{ steps.notes.outputs.tag }}
           TITLE: ${{ steps.notes.outputs.title }}
-          PRERELEASE: ${{ steps.notes.outputs.prerelease }}
           LATEST: ${{ matrix.latest }}
-        run: |
-          # A draft on this tag is what GitHub leaves when a tag goes missing from Gitea for a while: replace it.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
-            gh release delete "$TAG" --yes
-          fi
-          # "Latest" only for the newest version without a suffix, so publishing an older version after a newer one
-          # doesn't make it the one .../releases/latest/download/ hands out.
-          flags=(--latest="$LATEST")
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          # --verify-tag: publish on the tag Gitea sent, and never create one
-          gh release create "$TAG" dist/* --verify-tag --title "$TITLE" --notes-file notes.md "${flags[@]}"
+        run: scripts/publish_github_release.sh "$TAG" "$TITLE" notes.md "$LATEST" dist/*

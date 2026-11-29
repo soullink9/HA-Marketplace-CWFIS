@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026.11.29
+
+Versions are now release dates. This release follows 1.4.3, and the Marketplace offers it as an update in the usual
+way: any date version counts as newer than 1.x.
+
+- **Every Fire alert after a restart is reported.** When several fires changed while Home Assistant was stopped,
+  only the last of the events reached Home Assistant after the restart; automations now see each one.
+- **Your location is sent rounded to about 1 km.** Home and your watch zones are rounded to two decimal places
+  before they're sent to CWFIS or Open-Meteo. Distances are still measured from the exact spot, and the searches are
+  widened by the rounding, so no fire near the edge of your radius is missed.
+- **Diagnostics download.** **Settings → Devices & services → CWFIS → ⋮ → Download diagnostics** gives a file for
+  bug reports: the settings, what the last update found and how each request to the servers went, with every
+  location, distance and direction hidden.
+- **Stricter requests.** A server that redirects elsewhere, answers with something other than JSON, or sends an
+  oversized response now counts as a failed request (only that source's sensors go unknown). Log lines and error
+  messages no longer include request addresses, which for the zone searches held a location.
+- **Renaming an entity ID keeps the entity in place** (Home Assistant 2026.11), instead of removing and re-adding it.
+- The message shown when CWFIS can't be reached at startup now comes from the integration's translations.
+
+### Repository
+
+- Versions are `YYYY.M.D`, with a fourth number from 2 for a second release on the same day (`2026.11.29.2`), and
+  tags `v<version>`. The release scripts accept only that form, compare versions number by number, and no longer
+  publish pre-releases; release titles are `V<version>`. Older headings below keep their `X.Y.Z (date)` form.
+- The tests now run with pytest and `pytest-homeassistant-custom-component`: a real Home Assistant in the test
+  process, the servers faked at the HTTP layer. Every old scenario carried over, split by platform, plus tests for
+  diagnostics, the Configure form, request rules and the workflows. That package has no version for Home Assistant
+  2026.11 yet, so the tests run on 2026.10.4 (see `requirements_test.txt`).
+- Every workflow runs its steps with bash and calls the same scripts: `scripts/install.sh`, `scripts/check.sh` and
+  `scripts/publish_github_release.sh`. Gitea's release workflow is one job. Gitea's jobs move to the
+  `python:3.14-trixie` image (was bookworm), pinned by digest.
+- GitHub's CI fetches the code with plain git instead of `actions/checkout`, which sends GitHub a report on pull
+  requests that can't be turned off.
+- `check_package.py` also checks `brand/icon@2x.png`, and that both icons are PNGs of the right size.
+- New `SECURITY.md`; the README, CONTRIBUTING.md, the Code of Conduct (now the Contributor Covenant 2.1) and the
+  Privacy and Development pages follow the project's standard layout.
+
 ## 1.4.3 (2026-11-25)
 
 Telemetry audit. Nothing changes in how CWFIS works: the integration itself never had analytics or tracking, and still

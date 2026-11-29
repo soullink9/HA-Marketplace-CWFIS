@@ -116,8 +116,23 @@ class FireAlert(CwfisEntity, EventEntity):
             saved = None
         if saved is not None:
             self._seen = saved
-            self._compare()
+            # Report what changed while Home Assistant was stopped once the entity is fully added. Home Assistant
+            # only marks the entity added after this method returns, so events fired from here would be written
+            # before it has a state, and all but the last would be lost.
+            self.hass.async_create_task(self._async_report_saved_changes(), eager_start=False)
         self._save()
+
+    async def _async_report_saved_changes(self) -> None:
+        """Fire the events for everything that changed since the saved baseline, then save the new one."""
+        if self.hass is None:  # removed again before it got this far
+            return
+        self._compare()
+        self._save()
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep the saved baseline: it's stored by config entry, not by entity ID, so a rename changes nothing."""
+        super().async_entity_id_changed(old_entity_id)
 
     def _save(self) -> None:
         """Save the baseline a little later (Home Assistant also writes it on shutdown)."""

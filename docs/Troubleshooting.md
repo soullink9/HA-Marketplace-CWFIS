@@ -4,6 +4,10 @@
 
 Go to **Settings → Devices & services → Canadian Wildland Fire Information System → ⋮ → Enable debug logging**. Wait for an update or two (they happen every 30 minutes, or sooner if you reload the integration), then check **Settings → System → Logs**. Turning debug logging off downloads the full log.
 
+## Downloading diagnostics
+
+Go to **Settings → Devices & services → Canadian Wildland Fire Information System → ⋮ → Download diagnostics**. The file holds your settings, what the last update found and how each request to the servers went (its HTTP status, size or error). Every coordinate, distance and direction in it is hidden, so it's safe to attach to a bug report.
+
 ## Common questions
 
 **A sensor shows "Unknown".**

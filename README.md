@@ -2,7 +2,7 @@
 
 This project was primarily created for personal use and for my family. While I may provide updates, they are not guaranteed. However, if you've stumbled upon this and find it interesting, feel free to download and use it. I had a great time building this and hope you enjoy it.
 
-Note: Built with the assistance of Claude.ai. I’m putting it here now so you don't have to hunt for it below.
+Note: Built with the assistance of Claude.ai. I'm putting it here now so you don't have to hunt for it below.
 
 <p align="center">
   <img src="docs/images/logo.png" alt="soullink9 logo" width="200">
@@ -12,7 +12,7 @@ Note: Built with the assistance of Claude.ai. I’m putting it here now so you d
 
 Canada's national wildfire data in Home Assistant. See the national fire summary, every active fire on a map, how close fires are to you, and whether their smoke is likely to reach you. You don't need to live in Canada: smoke from Canadian fires regularly reaches the northern United States, which is why this was built.
 
-[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=soullink9&repository=HA-Marketplace-CWFIS&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=soullink9&repository=HA-Marketplace-CWFIS&category=integration)
 
 [![Open your Home Assistant instance and start setting up CWFIS.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=cwfis)
 
@@ -33,7 +33,7 @@ Everything appears on a single **CWFIS** device, ready for dashboards, automatio
 **Needs:** Home Assistant 2026.11 or newer.
 
 1. **Download.** Install **Canadian Wildland Fire Information System** from the Marketplace (**Settings → Marketplace**), or copy the [`custom_components/cwfis`](custom_components/cwfis) folder into `/config/custom_components/` and restart Home Assistant.
-2. **Add the integration.** Go to Settings → Devices & services → Add integration → **Canadian Wildland Fire Information System**. It takes one click and uses your Home location.
+2. **Add the integration.** Settings → Devices & services → Add integration → **Canadian Wildland Fire Information System**. It takes one click and uses your Home location.
 3. **Configure.** Open the integration and choose **Configure** to set your alert and smoke radius, extra zones, your wind and PM2.5 sensors, provinces and maps. The [Settings](docs/Settings.md) page helps you pick sensible distances.
 
 ## Documentation
@@ -51,9 +51,9 @@ The other pages here cover everything else:
 | [Privacy](docs/Privacy.md) | Exactly what is sent over the internet, and to whom |
 | [Development](docs/Development.md) | How the code is laid out and how it works inside |
 
-## Privacy
+## Privacy and Security
 
-There are no accounts, API keys or tracking. The integration only contacts Natural Resources Canada's fire data servers and Open-Meteo's air-quality forecast. To work out distances and the forecast, it sends the approximate coordinates of Home and your watch zones. The [Privacy](docs/Privacy.md) page lists every request.
+There are no accounts, API keys or tracking. The integration only contacts Natural Resources Canada's fire data servers and Open-Meteo's air-quality forecast, and to search around Home and your watch zones it sends their location rounded to about 1 km. It has no credentials to store, and its log lines, error messages and diagnostics download never show your location. There is no telemetry anywhere in the project: not in the integration, and not in its CI, where the GitHub CLI's opt-out telemetry is switched off. The [Privacy](docs/Privacy.md) page lists every request, and [SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
 ## Contributing
 

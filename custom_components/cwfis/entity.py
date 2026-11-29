@@ -48,6 +48,16 @@ class CwfisEntity(CoordinatorEntity[CwfisCoordinator]):
             configuration_url="https://cwfis.cfs.nrcan.gc.ca/en/",
         )
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to Home Assistant renaming the entity ID in place (2026.11), instead of removing and re-adding it.
+
+        Nothing here is keyed on the entity ID, so there's nothing to move. Home Assistant only changes an entity
+        in place when every class that defines async_added_to_hass also defines this hook, so the subclasses that
+        add listeners (WatchingEntity, FireAlert) repeat it.
+        """
+        super().async_entity_id_changed(old_entity_id)
+
     @property
     def zone_data(self) -> dict | None:
         """This entity's zone results, or None if the zone has since been deleted."""
@@ -72,6 +82,11 @@ class WatchingEntity(CwfisEntity):
         await super().async_added_to_hass()
         if self._watch:
             self.async_on_remove(async_track_state_change_event(self.hass, self._watch, self._watched_changed))
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep listening as before: the listeners follow the watched sensors, not this entity's own ID."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _watched_changed(self, _event) -> None:

@@ -88,6 +88,20 @@ MAX_TEXT = 100  # characters kept from a text field (fire ID, agency, stage, dat
 MAX_GEOMETRY_DEPTH = 8  # GeoJSON nests at most 4 deep (MultiPolygon); deeper parts are skipped
 MAX_PERIMETER_VERTICES = 500_000  # perimeter vertices measured per zone and update
 MAX_MAP_BYTES = 10 * 1024 * 1024  # a rendered map is well under 1 MB
+# The fire layers hold every fire of the season (a few MB in a busy year) and perimeters can be large polygons, so
+# their cap is generous; it only stops a runaway response from filling Home Assistant's memory.
+MAX_WFS_BYTES = 64 * 1024 * 1024
+MAX_FORECAST_BYTES = 1024 * 1024  # a three-day hourly forecast for one point is a few kB
+MAX_PARALLEL_REQUESTS = 4  # requests in flight at once; Home and every watch zone each make four
+
+# ---------------------------------------------------------------------------
+# Privacy
+# ---------------------------------------------------------------------------
+# Home and the watch zones are rounded to 2 decimal places (about 1 km) before they leave Home Assistant. Distances
+# are still measured locally from the exact location; the search boxes sent to CWFIS are widened by
+# LOCATION_ROUNDING_KM so rounding can't push a fire at the edge of the radius out of the box.
+LOCATION_DECIMALS = 2
+LOCATION_ROUNDING_KM = 1
 
 # ---------------------------------------------------------------------------
 # Lookup tables

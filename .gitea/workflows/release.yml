@@ -1,11 +1,12 @@
 # Publishes a release on Gitea: cwfis.zip, with notes from that version's section of CHANGELOG.md.
 #
-# Two ways to start it:
-#   - Actions tab → Release → Run workflow, and enter the version (1.2.1). This also creates the tag (v1.2.1) on
-#     the commit it releases.
-#   - Push a version tag:  git tag v1.2.1 && git push origin v1.2.1
-# It refuses to publish unless every version in the project and CHANGELOG.md agree with it and every check passes,
-# so a release always matches the code in it. A version with a suffix (-beta) is a pre-release.
+# Versions are release dates: 2026.11.29, and 2026.11.29.2 for a second release the same day (no leading zeros,
+# no suffixes). Two ways to start it:
+#   - Push a version tag:  git push origin main v2026.11.29   (the usual way: the tag is made with the release)
+#   - Actions tab → Release → Run workflow, and enter the version (2026.11.29). This also creates the tag
+#     (v2026.11.29) on the commit it releases.
+# It refuses to publish unless the tag is a version tag, manifest.json and CHANGELOG.md agree with it, and every
+# check passes, so a release always matches the code in it.
 #
 # With Gitea push-mirroring to GitHub, the new tag reaches GitHub at the mirror's next push, and GitHub's own release
 # workflow (.github/workflows/release.yml) then publishes the same release there, built from the same tag: that's the
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, without the v (for example 1.2.1)"
+        description: "Version to release, without the v (for example 2026.11.29)"
         required: true
 
 env:
@@ -33,46 +34,25 @@ env:
   # next to Gitea, e.g. http://gitea-server:3000. Set it once as an Actions variable on your user or organisation.
   GITEA_INTERNAL_URL: ${{ vars.GITEA_INTERNAL_URL }}
 
+# Gitea's runner uses sh inside containers unless told otherwise; the scripts and these steps are written for bash.
+defaults:
+  run:
+    shell: bash
+
+# Writes releases. Gitea versions without workflow permissions ignore this key: then set the repository's default
+# Actions token to read-only (Settings → Actions) and add a RELEASE_TOKEN secret that can only create releases.
+permissions:
+  contents: write
+
 jobs:
-  tests:
-    # CWFIS needs Home Assistant 2026.11 or newer, which runs on Python 3.14, so that's what the tests use
-    runs-on: ubuntu-latest
-    container:
-      image: python:3.14-bookworm@sha256:fbaf91204f2758a70a7f7d6cf3c2871851227152a54e6a7b5b59941c4566b6b5
-    steps:
-      - name: Get the code
-        env:
-          TOKEN: ${{ secrets.GITEA_TOKEN }}
-        run: |
-          git init -q .
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          repo="${GITEA_INTERNAL_URL:-$GITHUB_SERVER_URL}/$GITHUB_REPOSITORY.git"
-          # the exact commit that started the run; its branch or pull request as a fallback
-          git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_SHA" ||
-            git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_REF"
-          git checkout -q FETCH_HEAD
-          git log -1 --format='Testing %h %s'
-
-      - name: Install what the checks need (from PyPI)
-        run: 'python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements-ci.txt'
-
-      - name: Lint and format (ruff)
-        run: ruff check && ruff format --check
-
-      - name: Tests
-        run: |
-          python3 tests/test_integration.py &&
-            python3 tests/test_release.py
-
-      - name: Build cwfis.zip, and check it installs as custom_components/cwfis/
-        run: python3 scripts/build_package.py
-
   release:
-    needs: tests
+    # CWFIS needs Home Assistant 2026.11 or newer, which runs on Python 3.14, so that's what the checks use
     runs-on: ubuntu-latest
     container:
-      image: python:3.14-bookworm@sha256:fbaf91204f2758a70a7f7d6cf3c2871851227152a54e6a7b5b59941c4566b6b5
+      image: python:3.14-trixie@sha256:40bc16b613d4d54b03d301542b3123b855b167a66436bfdc91004e46d3a64043
     steps:
+      # Inline rather than in scripts/: the scripts only exist once the code is here. The token reaches git
+      # through the environment only, never the command line or .git/config.
       - name: Get the code
         env:
           TOKEN: ${{ secrets.GITEA_TOKEN }}
@@ -86,43 +66,29 @@ jobs:
           git checkout -q FETCH_HEAD
           git log -1 --format='Releasing %h %s'
 
-      - name: Work out the version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="v${INPUT_VERSION#[vV]}"  # (a "v" typed by mistake is fine)
-          fi
-          # Only a plain version tag goes any further (it ends up in outputs, file names and the Gitea API).
-          case "$tag" in
-            *[!0-9A-Za-z.-]*) ok=no ;; # a newline, space, slash or anything else that isn't in a version
-            *) printf '%s' "$tag" | grep -Eqx '[vV][0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' && ok=yes || ok=no ;;
-          esac
-          if [ "$ok" != yes ]; then
-            echo "::error::Not a version tag (v1.2.3, or v1.3.0-beta)" >&2
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
+      # release_notes.py checks the tag strictly (a date version, nothing else) before it goes anywhere, and only
+      # then hands it back as an output for the steps below.
       - name: Check the version and take the release notes from CHANGELOG.md
         id: notes
         env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: python3 scripts/release_notes.py "$TAG" "$PUBLIC_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
+          PUSHED_TAG: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then tag="$PUSHED_TAG"; else tag="v${INPUT_VERSION#[vV]}"; fi
+          python3 scripts/release_notes.py "$tag" "$PUBLIC_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Build cwfis.zip, and check it installs as custom_components/cwfis/
-        run: python3 scripts/build_package.py
+      - name: Install what the checks need (from PyPI)
+        run: scripts/install.sh
+
+      - name: Lint, test, and build and check cwfis.zip
+        run: scripts/check.sh
 
       - name: Publish on Gitea
         env:
           # the job's own token; set a RELEASE_TOKEN secret instead if your Gitea doesn't let it make releases
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITEA_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          COMMIT: ${{ steps.version.outputs.commit }}
+          TAG: ${{ steps.notes.outputs.tag }}
+          COMMIT: ${{ steps.notes.outputs.commit }}
           TITLE: ${{ steps.notes.outputs.title }}
-          PRERELEASE: ${{ steps.notes.outputs.prerelease }}
-        run: python3 scripts/publish_gitea_release.py "$TAG" "$COMMIT" "$TITLE" notes.md "$PRERELEASE" dist/*
+        run: python3 scripts/publish_gitea_release.py "$TAG" "$COMMIT" "$TITLE" notes.md dist/*

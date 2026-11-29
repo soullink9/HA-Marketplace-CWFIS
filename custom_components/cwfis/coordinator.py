@@ -9,7 +9,11 @@ Data flow per update:
      forecast (all optional; if one fails only its own sensors show "unknown").
   3. Distances/bearings from Home and every extra watch zone to each active fire, and each zone's smoke forecast.
 
-Everything the servers send is untrusted. A response that isn't a feature collection counts as a failed request;
+Home and the watch zones are rounded to about 1 km (helpers.rounded) before they're sent anywhere; distances are
+measured locally from the exact location.
+
+Everything the servers send is untrusted. Every request has a timeout, doesn't follow redirects, must answer with
+JSON and is cut off at a size limit (_get_json). A response that isn't a feature collection counts as a failed request;
 inside one, each fire record goes through helpers.clean_fire(), and every other value is checked where it's used, so
 a malformed record or value is skipped (or treated as missing) instead of failing the update.
 """
@@ -17,6 +21,7 @@ a malformed record or value is skipped (or treated as missing) instead of failin
 import asyncio
 from datetime import UTC, datetime, timedelta
 from itertools import islice
+import json
 import logging
 from math import cos, radians
 
@@ -43,14 +48,31 @@ from .const import (
     LAYER_PRESCRIBED,
     LAYER_REPORTED,
     LEGACY_WFS,
+    LOCATION_ROUNDING_KM,
+    MAX_FORECAST_BYTES,
+    MAX_PARALLEL_REQUESTS,
     MAX_PERIMETER_VERTICES,
     MAX_PM25,
+    MAX_WFS_BYTES,
     OPEN_METEO_URL,
     PROVINCES,
     STAGES,
     UPDATE_INTERVAL,
 )
-from .helpers import bearing, clean_fire, dedupe, fire_size, has_xy, km, number, pct_change, points
+from .helpers import (
+    bearing,
+    clean_fire,
+    dedupe,
+    error_reason,
+    fire_size,
+    has_xy,
+    km,
+    number,
+    pct_change,
+    points,
+    read_capped,
+    rounded,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,19 +151,55 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
         self.smoke_radius = entry.options.get(CONF_SMOKE_RADIUS, DEFAULT_SMOKE_RADIUS)
         self.zone_ids = entry.options.get(CONF_ZONES, [])
         self._last_year_cache: dict = {}  # last year's totals only change once a day
+        # Home and every watch zone each make four requests at once; this keeps the servers from seeing a burst.
+        self._request_slots = asyncio.Semaphore(MAX_PARALLEL_REQUESTS)
+        # How the last request to each layer went, for the diagnostics download (never the response itself).
+        self.last_requests: dict[str, dict] = {}
 
     # ------------------------------------------------------------------
     # Low-level requests
     # ------------------------------------------------------------------
+    async def _get_json(self, name: str, url: str, params: dict, limit: int, timeout: int):
+        """GET a JSON document, with every rule an outside request follows; returns the decoded JSON.
+
+        No redirects are followed (a moved server is a failed request, not a new address taken on trust), the
+        answer must be HTTP 200 with a JSON content type, and reading stops at `limit` bytes. Raises one of
+        FETCH_ERRORS on any failure. `name` labels the request in the diagnostics download.
+        """
+        outcome: dict = {"at": dt_util.utcnow().isoformat()}
+        self.last_requests[name] = outcome
+        try:
+            async with (
+                self._request_slots,
+                self.session.get(
+                    url, params=params, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False
+                ) as resp,
+            ):
+                outcome["status"] = resp.status
+                resp.raise_for_status()
+                if resp.status != 200:
+                    raise ValueError(f"unexpected HTTP {resp.status} (redirects aren't followed)")
+                if not (resp.content_type or "").endswith("json"):
+                    raise ValueError(f"response isn't JSON ({str(resp.content_type)[:50]})")
+                body, complete = await read_capped(resp, limit)
+            outcome["bytes"] = len(body)
+            if not complete:
+                raise ValueError(f"response is larger than {limit // 1024} kB")
+            # The standard library's parser, as aiohttp's resp.json() uses: it accepts NaN and Infinity, which the
+            # value checks then treat as missing.
+            return json.loads(body)
+        except FETCH_ERRORS as err:
+            outcome["error"] = error_reason(err)
+            raise
+
     async def _wfs(self, url: str, params: dict) -> list[dict]:
         """Run a WFS GetFeature request and return the GeoJSON features (only those that are objects).
 
         Raises ValueError when the response isn't a feature collection, so it counts as a failed request.
         """
+        name = params.get("TYPENAMES") or params.get("TYPENAME")
         params = {"SERVICE": "WFS", "REQUEST": "GetFeature", "OUTPUTFORMAT": "application/json", **params}
-        async with self.session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=60)) as resp:
-            resp.raise_for_status()
-            body = await resp.json(content_type=None)
+        body = await self._get_json(name, url, params, MAX_WFS_BYTES, 60)
         features = body.get("features") if isinstance(body, dict) else None
         if not isinstance(features, list):
             raise ValueError("response is not a GeoJSON feature collection")
@@ -156,8 +214,11 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
     async def _around(self, layer: str, fields: str, lat: float, lon: float, reach_km: float) -> list[dict]:
         """Query a legacy CWFIS layer for features inside a box of ±reach_km around a point.
 
-        WFS 1.0.0 is used on purpose: it keeps the BBOX in plain lon/lat order.
+        WFS 1.0.0 is used on purpose: it keeps the BBOX in plain lon/lat order. The box is centred on the rounded
+        location and widened by the rounding, so it still covers everything within reach_km of the exact one.
         """
+        lat, lon = rounded(lat, lon)
+        reach_km += LOCATION_ROUNDING_KM
         dlat = reach_km / 111  # ~111 km per degree of latitude
         dlon = reach_km / (111 * max(cos(radians(lat)), 0.01))  # degrees of longitude shrink towards the poles
         return await self._wfs(
@@ -176,7 +237,7 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
         try:
             return await coro
         except FETCH_ERRORS as err:
-            _LOGGER.debug("Optional CWFIS request failed: %s", err)
+            _LOGGER.debug("Optional CWFIS request failed: %s", error_reason(err))
             return None
 
     # ------------------------------------------------------------------
@@ -197,7 +258,11 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
                 )
             )
         except FETCH_ERRORS as err:
-            raise UpdateFailed(f"CWFIS request failed: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"reason": error_reason(err)},
+            ) from err
 
         # Fires that already existed at local midnight; anything else was reported today.
         known = await self._optional(
@@ -383,7 +448,11 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
         return cache["value"]
 
     async def _smoke_forecast(self, lat: float, lon: float) -> dict | None:
-        """Forecast PM2.5 at a zone now, and its highest over the next 24 h and 48 h (Open-Meteo / ECMWF CAMS)."""
+        """Forecast PM2.5 at a zone now, and its highest over the next 24 h and 48 h (Open-Meteo / ECMWF CAMS).
+
+        The forecast grid is about 10 km across, so the rounded location gives the same answer as the exact one.
+        """
+        lat, lon = rounded(lat, lon)
         params = {
             "latitude": lat,
             "longitude": lon,
@@ -391,9 +460,7 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
             "forecast_days": 3,
             "timezone": "UTC",
         }
-        async with self.session.get(OPEN_METEO_URL, params=params, timeout=aiohttp.ClientTimeout(total=30)) as resp:
-            resp.raise_for_status()
-            body = await resp.json(content_type=None)
+        body = await self._get_json("open_meteo", OPEN_METEO_URL, params, MAX_FORECAST_BYTES, 30)
         hourly = body.get("hourly") if isinstance(body, dict) else None
         times = hourly.get("time") if isinstance(hourly, dict) else None
         values = hourly.get("pm2_5") if isinstance(hourly, dict) else None

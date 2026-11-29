@@ -1,5 +1,6 @@
 # The Marketplace's own checks (the HACS action): the catalog requires a passing run with nothing ignored.
 # See https://contributors.home-assistant.io/marketplace/reference/validation/
+# No checkout: the action reads the repository through GitHub's API itself.
 name: Validate
 
 on:
@@ -9,11 +10,14 @@ on:
     - cron: "0 0 * * *"
   workflow_dispatch:
 
-# No telemetry from any tool a job runs: GitHub CLI (gh) sends usage telemetry unless told not to, and
-# DO_NOT_TRACK is the common opt-out other tools honour. tests/test_release.py checks every workflow sets both.
 env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
   GH_TELEMETRY: "false"
   DO_NOT_TRACK: "1"
+
+defaults:
+  run:
+    shell: bash
 
 permissions: {}
 

@@ -232,5 +232,10 @@
         "ca_aqhi": "Canada's Air Quality Health Index (AQHI)"
       }
     }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Couldn't get the reported fires from CWFIS ({reason}). Home Assistant will try again."
+    }
   }
 }
