@@ -1,7 +1,8 @@
 # What the tests need: a real Home Assistant in the test process, with pytest and its plugins. Install with
 #   python -m pip install -r requirements_test.txt
 #
-# pytest-homeassistant-custom-component pins homeassistant, pytest and everything else it needs. 0.13.375 brings
-# Home Assistant 2026.10.4: it lags Home Assistant's releases, and no version for 2026.11 exists yet. CWFIS itself
-# targets 2026.11 only; move this up to the first version that brings 2026.11 as soon as there is one.
+# pytest-homeassistant-custom-component pins homeassistant, pytest and everything else it needs. 0.13.375 (still the
+# latest on 2026-12-12) brings Home Assistant 2026.10.4: no version for 2026.11 or 2026.12 exists yet, and this one
+# can't be forced onto 2026.12 (it imports httpx before Home Assistant 2026.12 aliases it to httpx2). CWFIS itself
+# targets the latest Home Assistant only; move this up to the first version that brings it as soon as there is one.
 pytest-homeassistant-custom-component==0.13.375

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.12.12
+
+Dependency update. Nothing changes in how CWFIS works.
+
+### Repository
+
+- CI moves to the latest pinned versions: `ruff` 0.17.7 (was 0.17.6), and Gitea's `python:3.14-trixie` image to
+  the 2026-12-08 build with Python 3.14.11 (was 3.14.10), which brings that release's security fixes and Debian's
+  latest package updates. `actions/checkout` v7.0.1, `actions/setup-python` v7.1.0, the hassfest and HACS actions
+  were already the latest.
+- `pytest-homeassistant-custom-component` 0.13.375 is still the latest, so the tests still run on Home Assistant
+  2026.10.4 and its pinned libraries, including Pillow 12.3.0 and orjson 3.11.9, which have published advisories.
+  Those libraries are only installed on the CI runner for the tests; CWFIS has no requirements of its own, and Home
+  Assistant 2026.12 ships the fixed versions to users.
+
 ## 2026.11.29
 
 Versions are now release dates. This release follows 1.4.3, and the Marketplace offers it as an update in the usual
