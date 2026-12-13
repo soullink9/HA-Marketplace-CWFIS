@@ -19,6 +19,11 @@
         "default": "mdi:bell-alert"
       }
     },
+    "geo_location": {
+      "fire_marker": {
+        "default": "mdi:fire"
+      }
+    },
     "image": {
       "map_fire_danger": {
         "default": "mdi:map"

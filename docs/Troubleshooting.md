@@ -15,6 +15,12 @@ That optional data source didn't answer during the last update. Everything else 
 
 A map picture that stays blank means the map server didn't send a usable PNG; the log says why, once per outage.
 
+**Adding the integration says "Couldn't reach CWFIS".**
+Setup checks that CWFIS answers before it adds anything. Check that Home Assistant is online and can reach `geoserver.cwfif.nrcan.gc.ca`, then select **Submit** to try again.
+
+**A repair says a watch zone or sensor no longer exists.**
+A zone, wind sensor or PM2.5 sensor picked on the Configure form has been deleted or renamed. Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure** and pick another or clear it. The repair goes away by itself once that's done.
+
 **Every sensor is unavailable.**
 The main CWFIS fire server couldn't be reached. Home Assistant keeps retrying automatically. Check that Home Assistant can reach `geoserver.cwfif.nrcan.gc.ca`.
 
@@ -23,6 +29,9 @@ CWFIS only rates locations inside Canada. Add a Canadian watch zone to use it.
 
 **Fire alert shows "Unknown".**
 That's normal. An event entity's state is the time of its last event, so it stays Unknown until the first alert fires.
+
+**Prescribed burns nearby is missing.**
+It starts disabled on new installs. Turn it on under **Settings → Entities** (search for "prescribed").
 
 **Fire within alert radius is on, but the fire is far away.**
 It means a fire is inside *your* alert radius. Check the `alert_radius_km` and `nearest_distance_km` attributes, and lower the radius under [Settings](Settings.md) if needed.

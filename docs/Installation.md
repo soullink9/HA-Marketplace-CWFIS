@@ -23,7 +23,7 @@ To install by hand instead, follow the steps below.
 ## Adding the integration
 
 1. Go to **Settings → Devices & services → Add integration** and search for **Canadian Wildland Fire Information System**.
-2. Click it. No questions are asked: it uses your Home Assistant **Home** location.
+2. Click it. No questions are asked: it checks that CWFIS can be reached, then uses your Home Assistant **Home** location. If CWFIS can't be reached, it says so; select **Submit** to try again.
 3. Open the integration and choose **Configure** to adjust it. The [Settings](Settings.md) page explains each option.
 
 Only one CWFIS entry can be added. Use extra watch zones to cover more places.

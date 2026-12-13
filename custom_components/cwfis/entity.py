@@ -1,12 +1,13 @@
 """Base entity shared by every CWFIS sensor, binary sensor, event and image."""
 
-from homeassistant.core import callback
+from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, PROVINCES
 from .coordinator import CwfisConfigEntry, CwfisCoordinator
+from .helpers import ZoneData
 
 
 class CwfisEntity(CoordinatorEntity[CwfisCoordinator]):
@@ -59,14 +60,19 @@ class CwfisEntity(CoordinatorEntity[CwfisCoordinator]):
         super().async_entity_id_changed(old_entity_id)
 
     @property
-    def zone_data(self) -> dict | None:
-        """This entity's zone results, or None if the zone has since been deleted."""
-        return self.coordinator.data["zones"].get(self._zone)
+    def zone_data(self) -> ZoneData:
+        """This entity's zone results.
+
+        Only read while the entity is available (Home Assistant asks for the state and attributes only then), so
+        the zone is known to exist.
+        """
+        zone: ZoneData = self.coordinator.data["zones"][self._zone]
+        return zone
 
     @property
     def available(self) -> bool:
         """Unavailable when the last update failed or this entity's zone no longer exists."""
-        return super().available and self.zone_data is not None
+        return super().available and self._zone in self.coordinator.data["zones"]
 
 
 class WatchingEntity(CwfisEntity):
@@ -89,6 +95,6 @@ class WatchingEntity(CwfisEntity):
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _watched_changed(self, _event) -> None:
+    def _watched_changed(self, _event: Event[EventStateChangedData]) -> None:
         """Re-evaluate as soon as a watched sensor changes, instead of waiting for the next 30-minute update."""
         self.async_write_ha_state()

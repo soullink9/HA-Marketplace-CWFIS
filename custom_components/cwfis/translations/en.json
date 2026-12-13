@@ -8,6 +8,9 @@
     },
     "abort": {
       "single_instance_allowed": "CWFIS is already set up. Use Configure on the existing entry to change its settings."
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach CWFIS. Check that Home Assistant is connected to the internet, then select Submit to try again."
     }
   },
   "options": {
@@ -76,6 +79,11 @@
             }
           }
         }
+      }
+    },
+    "geo_location": {
+      "fire_marker": {
+        "name": "CWFIS {fire}"
       }
     },
     "image": {
@@ -236,6 +244,20 @@
   "exceptions": {
     "update_failed": {
       "message": "Couldn't get the reported fires from CWFIS ({reason}). Home Assistant will try again."
+    }
+  },
+  "issues": {
+    "missing_zones": {
+      "title": "CWFIS watch zone {entity_id} no longer exists",
+      "description": "The zone {entity_id} is still listed under **Extra watch zones** in the CWFIS settings, but it no longer exists in Home Assistant, so CWFIS can't watch it. Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure** and remove it from **Extra watch zones**, or create the zone again. This message goes away by itself once it's fixed."
+    },
+    "missing_wind_entity": {
+      "title": "CWFIS wind direction sensor {entity_id} no longer exists",
+      "description": "The CWFIS settings use {entity_id} as the **Wind direction sensor**, but it no longer exists in Home Assistant, so Fire upwind and Wildfire smoke can't use the wind. Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure** and pick another wind direction sensor or clear the setting. This message goes away by itself once it's fixed."
+    },
+    "missing_pm25_entity": {
+      "title": "CWFIS PM2.5 sensor {entity_id} no longer exists",
+      "description": "The CWFIS settings use {entity_id} as the **PM2.5 sensor**, but it no longer exists in Home Assistant, so Wildfire smoke and Smoke impact can't read it. Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure** and pick another PM2.5 sensor or clear the setting. This message goes away by itself once it's fixed."
     }
   }
 }

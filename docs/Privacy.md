@@ -5,6 +5,7 @@ There are no accounts, API keys, analytics or tracking. Nothing is stored anywhe
 | Sent to | What is sent | Why | How often |
 |---|---|---|---|
 | `geoserver.cwfif.nrcan.gc.ca` (Natural Resources Canada) | Search filters only (fire year and date), no location | Reported fires, prescribed burns and last year's numbers | Every 30 minutes. Last year's numbers are fetched once a day. |
+| `geoserver.cwfif.nrcan.gc.ca` (Natural Resources Canada) | A request for one fire ID, no location | Checking CWFIS can be reached | Once, when you add the integration |
 | `cwfis.cfs.nrcan.gc.ca` (Natural Resources Canada) | A search box around Home and each watch zone: your radius around the location rounded to about 1 km | Hotspots, perimeters and the fire danger at each zone | Every 30 minutes |
 | `cwfis.cfs.nrcan.gc.ca` (Natural Resources Canada) | A fixed Canada-wide map request, no location | Map images, only if you've turned them on | When an image is viewed, at most once per update |
 | `air-quality-api.open-meteo.com` (Open-Meteo) | The latitude and longitude of Home and each watch zone, rounded to about 1 km | The PM2.5 smoke forecast for each zone | Every 30 minutes |
@@ -23,7 +24,7 @@ None. The integration contacts only the servers above, and nothing in the projec
 |---|---|---|
 | GitHub CLI (`gh`), used by GitHub's release workflow | Sends usage telemetry unless told not to | Every workflow sets `GH_TELEMETRY=false` and `DO_NOT_TRACK=1`; a test fails if one doesn't |
 | `actions/checkout`, on pull requests | Sends GitHub a report with no way to turn it off | Workflows that run on pull requests fetch the code with plain `git` instead |
-| hassfest, the HACS action, `setup-python`, ruff, `pytest-homeassistant-custom-component` | Nothing | Nothing needed |
+| hassfest, the HACS action, `setup-python`, ruff, `pytest-homeassistant-custom-component`, mypy | Nothing | Nothing needed |
 | `pip`, installing from PyPI | Its User-Agent (operating system, Python version) feeds PyPI's public download statistics | That's PyPI's own server log, not code in the project, and can't be switched off |
 
 ## Security

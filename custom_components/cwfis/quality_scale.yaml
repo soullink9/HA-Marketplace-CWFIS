@@ -1,0 +1,97 @@
+# Home Assistant's integration quality scale: https://developers.home-assistant.io/docs/core/integration-quality-scale/
+# CWFIS meets every rule up to Platinum. Each rule is done, or exempt with the reason it doesn't apply.
+# tests/test_repository.py checks that every rule of every tier is listed here, so a new rule can't be missed.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: The integration registers no actions.
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: The integration registers no actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers; its Fire alert event entity is documented under docs-supported-functions.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: exempt
+    comment: The integration registers no actions.
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: CWFIS and Open-Meteo are public services with no account, password or API key.
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery-update-info:
+    status: exempt
+    comment: This is a cloud service; there is nothing on the network to discover.
+  discovery:
+    status: exempt
+    comment: This is a cloud service; there is nothing on the network to discover.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: exempt
+    comment: This is a service, there are no physical devices.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: The config entry has a single service device, created at setup.
+  entity-category:
+    status: exempt
+    comment: >-
+      Every entity is primary data (fires, smoke, threat levels, maps); there are no configuration or diagnostic
+      entities. Diagnostics come from the diagnostics download instead.
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow:
+    status: exempt
+    comment: >-
+      Setup asks for nothing (no host, account or location: Home comes from Home Assistant); every setting is on the
+      options (Configure) form.
+  repair-issues: done
+  stale-devices:
+    status: exempt
+    comment: The config entry has a single service device, which never goes stale.
+
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: There is no library dependency; the integration talks to the services itself with aiohttp.
+  inject-websession: done
+  strict-typing: done

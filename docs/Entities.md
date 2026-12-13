@@ -2,7 +2,7 @@
 
 Everything belongs to one device called **CWFIS**. Entity IDs follow the entity names, for example `sensor.cwfis_active_fires`. Entities for extra zones and provinces have the zone or province name added, for example `sensor.cwfis_nearest_active_fire_cottage` or `sensor.cwfis_active_fires_quebec`.
 
-Distance sensors show miles automatically if Home Assistant uses US units. Attributes are always in kilometres.
+Distance sensors show miles automatically if Home Assistant uses US units. Areas stay in hectares, as the fire agencies report them; to see acres, open the sensor's settings and change its unit. Attributes are always in kilometres and hectares.
 
 ## National sensors
 
@@ -27,8 +27,8 @@ There's one set for Home and one for each extra watch zone.
 | Active fires nearby | fires | Fires inside the alert radius. Up to 20 of them are listed in the `fires` attribute. |
 | Nearest fire perimeter | km | Distance to the closest satellite-estimated fire edge, searched out to roughly the alert radius. |
 | Hotspots nearby (24h) | hotspots | Satellite heat detections inside the alert radius. These often show a new fire hours before it's reported. |
-| Prescribed burns nearby | burns | Planned burns inside the alert radius. |
-| Fire danger | text | Low, Moderate, High, Very high or Extreme. Only available for locations inside Canada. |
+| Prescribed burns nearby | burns | Planned burns inside the alert radius. Disabled by default on new installs; turn it on under **Settings → Entities**. A newly enabled entity shows Unknown until Home Assistant reloads the integration about 30 seconds later; that's normal. |
+| Fire danger | Low, Moderate, High, Very high or Extreme | Only available for locations inside Canada. |
 
 ## Local impact sensors
 
@@ -70,7 +70,7 @@ Every event carries `zone`, `fire`, `agency`, `stage_of_control`, `size_ha`, `di
 
 ## Map markers
 
-`geo_location.cwfis_<agency>_<fire>`, for example `geo_location.cwfis_bc_k71668`. There's one per active fire, created and removed automatically as fires start and go out. The **Fires on map** setting controls which fires get one. The state is the distance from Home, and the attributes give the agency, stage, size, direction and last update.
+`geo_location.cwfis_<agency>_<fire>`, for example `geo_location.cwfis_bc_k71668`. There's one per active fire, created and removed automatically as fires start and go out. They aren't on the CWFIS device (there can be hundreds), and a marker keeps its entity ID while its fire burns, across restarts too; when the fire goes out it's removed completely. The **Fires on map** setting controls which fires get one. The state is the distance from Home, and the attributes give the agency, stage, size, direction and last update.
 
 ## Map images
 

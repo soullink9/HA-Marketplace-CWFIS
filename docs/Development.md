@@ -11,18 +11,21 @@ scripts/                  the checks and release helpers every workflow runs (se
 .gitea/workflows/         tests and releases on Gitea, the main copy (no GitHub needed)
 .github/workflows/        GitHub's checks (hassfest, the Marketplace's) and its copy of each release
 requirements_test.txt     what the tests install: pytest-homeassistant-custom-component
+requirements_typing.txt   what the type check installs (in .venv-typing/): mypy and the Home Assistant release targeted
 tests/
 ├── README.md                   what each test checks
 ├── conftest.py                 shared fixtures: Home and its sensors, the fake servers
 ├── fakes.py                    the fake CWFIS and Open-Meteo servers, test data builders
 ├── test_<platform>.py          one per platform (sensor, binary_sensor, event, geo_location, image)
 ├── test_init.py, test_config_flow.py, test_coordinator.py, test_diagnostics.py, test_helpers.py
-├── test_repository.py          translations, the blueprint, versions and links across the repository
+├── test_repairs.py             repairs for watch zones and sensors that no longer exist
+├── test_repository.py          translations, the blueprint, versions, links and the quality scale
 └── test_release.py             the release scripts and workflows, publishing against a fake Gitea
 custom_components/cwfis/
 ├── LICENSE                     MIT, the same as the repository's
-├── __init__.py                 setup and unload
+├── __init__.py                 setup, unload and removal
 ├── manifest.json               metadata and version number
+├── quality_scale.yaml          how each rule of Home Assistant's quality scale is met, or why it doesn't apply
 ├── const.py                    URLs, layer names, option keys, defaults, lookup tables
 ├── helpers.py                  small pure functions (distance, bearing, data clean-up)
 ├── coordinator.py              fetches all data once per update and does the calculations
@@ -32,9 +35,9 @@ custom_components/cwfis/
 ├── event.py                    Fire alert event entity
 ├── geo_location.py             map markers
 ├── image.py                    map images
-├── config_flow.py              setup and the Configure form
+├── config_flow.py              setup (after checking CWFIS can be reached) and the Configure form
 ├── diagnostics.py              the diagnostics download, every location detail redacted
-├── translations/en.json        entity names, Configure form text and event types
+├── translations/en.json        entity names, form text, event types, error messages and repairs
 ├── icons.json                  entity icons, by translation key
 └── brand/                      integration icon (icon.png, icon@2x.png)
 ```
@@ -46,8 +49,11 @@ custom_components/cwfis/
 3. Every other source is optional and wrapped in `_optional()`: fires known at midnight (for Reported today), prescribed burns, last year's numbers (cached for the day) and the Open-Meteo forecast. A failure there sets only its own value to `None`, which shows as "unknown".
 4. For Home and each watch zone, `_zone_data()` fetches hotspots, perimeters and fire danger around that zone. It also works out the distance and bearing to every active fire. The small module-level helpers `_perimeter_distances()` and `_danger_codes()` turn the raw perimeter and danger layers into numbers, and `_by_province()` builds the per-agency totals.
 5. Server data is untrusted. A response that isn't a GeoJSON feature collection counts as a failed request (`_wfs()`). Inside one, every fire record goes through `helpers.clean_fire()`, which turns a field with the wrong type or an impossible value (NaN, infinity, a huge number, `true` where a number belongs) into `None`, and every other number goes through `helpers.number()` with its range. The limits are in `const.py` (`MAX_FIRE_SIZE_HA`, `MAX_PM25`, `MAX_GEOMETRY_DEPTH`, `MAX_PERIMETER_VERTICES`, `MAX_MAP_BYTES`). A bad record or value is skipped, never fatal; add a case to the "Hostile data" scenario when a new one turns up.
-6. Every request goes through `_get_json()`: a timeout, no redirects (a moved server is a failed request), HTTP 200 with a JSON content type, and a size limit (`MAX_WFS_BYTES`, `MAX_FORECAST_BYTES`). At most `MAX_PARALLEL_REQUESTS` run at once. Home and each zone are rounded with `helpers.rounded()` before they go into a request; distances use the exact location. How each request went is kept in `coordinator.last_requests` for the diagnostics download. Failures are logged and reported with `helpers.error_reason()`, which never includes the request's address.
+6. Every request goes through `_get_json()` and the module-level `fetch_json()`: a timeout, no redirects (a moved server is a failed request), HTTP 200 with a JSON content type, and a size limit (`MAX_WFS_BYTES`, `MAX_FORECAST_BYTES`). At most `MAX_PARALLEL_REQUESTS` run at once. Home and each zone are rounded with `helpers.rounded()` before they go into a request; distances use the exact location. How each request went is kept in `coordinator.last_requests` for the diagnostics download. Failures are logged and reported with `helpers.error_reason()`, which never includes the request's address.
 7. Everything is returned as one plain dict, `coordinator.data`. Every entity reads from it, so the servers are queried once per update no matter how many entities there are.
+8. Once Home Assistant has started, each update also runs `check_settings()`: a watch zone, wind sensor or PM2.5 sensor on the Configure form that no longer exists raises a repair (Settings → Repairs), which clears itself once it's fixed.
+
+Adding the integration first runs `async_check_service()`: one request for a single fire ID, with no location, so a Home Assistant that can't reach CWFIS gets an error on the setup form instead of an entry that keeps retrying.
 
 ## The data dict
 
@@ -74,7 +80,9 @@ in `icons.json`, under `entity.<platform>.<translation key>`:
 Unique IDs and the English names must never change: a new install's entity IDs come from the names.
 `tests/test_init.py` fails if either does, or if an entity has no name or icon.
 
-Map markers (`geo_location`) have no unique ID, by Home Assistant's design. They're created and removed on every update, so they never leave orphaned entities behind.
+Map markers (`geo_location`) are named "CWFIS {fire}" (translation key `fire_marker`), belong to no device (there can be hundreds), and have the unique ID `<entry id>_fire_<national fire id>`, so a marker keeps its entity ID across restarts. A marker whose fire goes out is removed from the entity registry too, and at setup any marker left from a fire that went out while Home Assistant was stopped is cleared, so none are left orphaned.
+
+Each zone's Prescribed burns sensor starts disabled on a new install (`DISABLED_BY_DEFAULT` in `sensor.py`): it's the least used number and never feeds an alert or Fire threat.
 
 ## Data sources
 
@@ -91,8 +99,11 @@ To see what a layer contains, request `...?SERVICE=WFS&VERSION=2.0.0&REQUEST=Get
 ```bash
 python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
 python -m pip install -r requirements_test.txt
+python -m venv .venv-typing && .venv-typing/bin/python -m pip install -r requirements_typing.txt
 scripts/check.sh
 ```
+
+`scripts/install.sh` does the three installs. `scripts/check.sh` runs ruff, the type check (`mypy --strict` in `.venv-typing/`), the tests and the zip build.
 
 The tests run a real Home Assistant inside pytest (`pytest-homeassistant-custom-component`). They set the integration up the way Home Assistant does, fake the CWFIS and Open-Meteo servers at the HTTP layer (`tests/fakes.py`), and read what Home Assistant shows through `hass.states`. Nothing touches the network. Home is a random spot on every run, and everything else is placed relative to it; the seed is in pytest's header, and `CWFIS_TEST_SEED=<seed>` replays a run. When a real-world data problem turns up, add the server data that caused it and the states you expect.
 
@@ -100,10 +111,17 @@ The tests run a real Home Assistant inside pytest (`pytest-homeassistant-custom-
 
 ## Quality scale and security trade-offs
 
-Home Assistant's integration quality scale is the checklist for reviews. The rules that don't apply, and why:
+CWFIS meets Home Assistant's [integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) up to **Platinum** (`"quality_scale": "platinum"` in `manifest.json`). `custom_components/cwfis/quality_scale.yaml` lists every rule as done or exempt; hassfest only checks that file for Home Assistant's own integrations, so `tests/test_repository.py` checks it here, and fails when Home Assistant adds a rule the file doesn't list. The Platinum rules in practice:
+
+- **Strict typing:** every function is typed and `mypy --strict` passes (settings in `pyproject.toml`), against the Home Assistant release CWFIS targets (`requirements_typing.txt`). The coordinator's data stays plain dicts, named by the type aliases `CwfisData`, `ZoneData` and `Fire`, because the same dicts are saved, compared and shown as attributes.
+- **Async, with Home Assistant's web session:** there's no library; every request goes through Home Assistant's shared aiohttp session.
+
+The rules that don't apply, and why:
 
 - **Authentication, reauthentication, reconfiguring:** the data is public and needs no account or address; everything adjustable is on the Configure form, and Home's location comes from Home Assistant itself.
-- **Discovery, devices that come and go:** there's one service device; map markers come and go with the fires, without the entity registry, by Home Assistant's design for `geo_location`.
+- **Actions, triggers and conditions:** the integration registers none; the Fire alert event entity is the way to automate on fire changes.
+- **Discovery, devices that come and go, stale devices:** there's one service device, created at setup. Map markers come and go with the fires, without a device.
+- **Entity categories:** every entity is primary data; there are no settings or diagnostic entities (diagnostics come from the diagnostics download).
 - **Config entry migrations:** the entry is still at version 1 and keeps nothing in `entry.data`. A change to what the options hold bumps the version and adds a step to `async_migrate_entry`.
 - **A "Verify SSL" option:** every server is a public HTTPS service with a valid certificate, so verification is always on.
 - **Blocking private network addresses:** the servers are fixed public addresses in `const.py`, never typed in by the user.
@@ -115,8 +133,8 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 
 | File | What it does |
 |---|---|
-| `scripts/install.sh` | Installs what the checks need from PyPI: ruff (pinned by hash) and `requirements_test.txt` |
-| `scripts/check.sh` | Every check: ruff, the tests, and building and checking the zip. Each workflow runs it, so Gitea and GitHub check the same way |
+| `scripts/install.sh` | Installs what the checks need from PyPI: ruff (pinned by hash), `requirements_test.txt`, and `requirements_typing.txt` in its own environment (`.venv-typing/`) |
+| `scripts/check.sh` | Every check: ruff, the type check (mypy), the tests, and building and checking the zip. Each workflow runs it, so Gitea and GitHub check the same way |
 | `.gitea/workflows/test.yml` | Runs every check on each push to Gitea (lint, the tests and building the zip, on Python 3.14), with no actions downloaded from GitHub |
 | `.gitea/workflows/release.yml` | Publishes a release on Gitea (Run workflow button, or a pushed version tag); its tag then reaches GitHub through the push mirror |
 | `.github/workflows/release.yml` | After any push from Gitea's mirror (or from its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |

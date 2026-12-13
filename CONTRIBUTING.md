@@ -10,10 +10,16 @@ On Python 3.14 (what Home Assistant 2026.11 runs on), from the repository root:
 ```sh
 python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
 python -m pip install -r requirements_test.txt
+python -m venv .venv-typing && .venv-typing/bin/python -m pip install -r requirements_typing.txt
 ruff check && ruff format --check
+.venv-typing/bin/python -m mypy
 python -m pytest
 python scripts/build_package.py
 ```
+
+The type check runs in its own environment, against the Home Assistant release CWFIS targets
+(`requirements_typing.txt`), because the tests' requirements bring an older one. It's mypy in strict mode
+(settings in `pyproject.toml`), which Home Assistant's quality scale asks for at Platinum.
 
 `scripts/install.sh` and `scripts/check.sh` do exactly this, and they're what every workflow runs, so a change that
 passes here passes on Gitea and GitHub too. GitHub additionally runs Home Assistant's `hassfest` and the
@@ -40,6 +46,12 @@ what each test checks.
   address.
 - **Round locations before they leave Home Assistant**, to two decimal places (about 1 km). Keep full precision only
   for what's worked out locally, and keep [Privacy](docs/Privacy.md) in step with every request the code makes.
+- **Keep the quality scale.** CWFIS meets Home Assistant's
+  [integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) up to
+  Platinum; `custom_components/cwfis/quality_scale.yaml` says how each rule is met or why it doesn't apply. A change
+  keeps every rule met (fully typed code, translated names, icons and errors, a repair for anything the user must
+  fix) and updates that file when a rule's status changes. When Home Assistant adds a rule, a test fails until it's
+  listed there.
 - **Write down security trade-offs.** When a hardening step is deliberately skipped, say why in
   [Development](docs/Development.md#quality-scale-and-security-trade-offs).
 
@@ -75,7 +87,8 @@ CWFIS targets the current Home Assistant release only. When a new release change
 raise the minimum version (above) to that release, rather than keeping code for older versions. Opt in to new Home
 Assistant behaviour straight away (for example `async_entity_id_changed` in `entity.py`). Write for Home Assistant's
 current conventions: no `from __future__ import annotations`, `probatio` rather than `voluptuous` for schemas, and
-entity names and icons from `translations/en.json` and `icons.json` by translation key.
+entity names and icons from `translations/en.json` and `icons.json` by translation key. With each Home Assistant
+release, also move `homeassistant` in `requirements_typing.txt` to it, so the type check sees its current API.
 
 ## Commits
 

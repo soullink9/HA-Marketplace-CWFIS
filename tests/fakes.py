@@ -176,10 +176,29 @@ class FakeServers:
         raise AssertionError(f"unexpected layer {layer}")
 
 
-async def set_up(hass: HomeAssistant, options=None) -> MockConfigEntry:
-    """Add the integration with OPTIONS (changed by `options`) and set it up, as Home Assistant does."""
+async def set_up(hass: HomeAssistant, options=None, enable_all=True) -> MockConfigEntry:
+    """Add the integration with OPTIONS (changed by `options`) and set it up, as Home Assistant does.
+
+    The Prescribed burns sensors start disabled on a new install. Unless `enable_all` is False, they're registered
+    enabled first (as if the user had turned them on), so tests can read them.
+    """
     entry = MockConfigEntry(domain=DOMAIN, title="CWFIS", entry_id=ENTRY_ID, options={**OPTIONS, **(options or {})})
     entry.add_to_hass(hass)
+    if enable_all:
+        registry = er.async_get(hass)
+        zones = [("", "")] + [
+            (f"{zone_id}_", f"_{hass.states.get(zone_id).name.lower()}")
+            for zone_id in entry.options.get("zones", [])
+            if hass.states.get(zone_id)
+        ]
+        for prefix, suffix in zones:
+            registry.async_get_or_create(
+                "sensor",
+                DOMAIN,
+                f"{ENTRY_ID}_{prefix}prescribed",
+                config_entry=entry,
+                suggested_object_id=f"cwfis_prescribed_burns_nearby{suffix}",
+            )
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry

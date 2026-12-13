@@ -3,7 +3,7 @@
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.cwfis.const import DOMAIN
+from custom_components.cwfis.const import CWFIF_WFS, DOMAIN
 from fakes import OPTIONS, fire, set_up
 
 
@@ -53,3 +53,34 @@ async def test_warning_distance_must_not_be_inside_the_danger_distance(hass, ser
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"warning_distance": "warning_inside_danger"}
+
+
+async def test_setup_checks_cwfis_can_be_reached_and_sends_no_location(hass, servers):
+    servers.data = {"fires": [fire("2026_QC_1")], "last_year": []}
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    check = servers.requests_to(CWFIF_WFS)[0]
+    assert check["COUNT"] == "1"
+    assert check["PROPERTYNAME"] == "national_fire_id"
+    assert "BBOX" not in check and "CQL_FILTER" not in check
+
+
+async def test_setup_shows_an_error_while_cwfis_cant_be_reached_and_tries_again(hass, servers):
+    servers.data = {"fires": [], "last_year": [], "down": {"main"}}
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert hass.config_entries.async_entries(DOMAIN) == []
+
+    servers.data = {"fires": [], "last_year": []}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+
+async def test_setup_treats_an_answer_that_isnt_fires_as_unreachable(hass, servers):
+    servers.data = {"fires": [], "raw": {"public:cwfif_national_reportedfires": "<html>maintenance</html>"}}
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["errors"] == {"base": "cannot_connect"}

@@ -71,7 +71,7 @@ class CwfisMap(CwfisEntity, ImageEntity):
         self._warned = False  # warn once per outage, then stay quiet until it recovers
 
     @callback
-    def _handle_coordinator_update(self):
+    def _handle_coordinator_update(self) -> None:
         """New data arrived: mark the picture stale."""
         # It is re-rendered (downloaded again) the next time someone views it.
         self._image, self._tried, self._attr_image_last_updated = None, False, dt_util.utcnow()
@@ -81,7 +81,7 @@ class CwfisMap(CwfisEntity, ImageEntity):
         """The WMS layer to draw. Tomorrow's forecast layer is named by date, e.g. public:fdr20261013xf."""
         return self._layer or f"public:fdr{dt_util.now().date() + timedelta(days=1):%Y%m%d}xf"
 
-    def _log(self, msg: str, *args):
+    def _log(self, msg: str, *args: object) -> None:
         """Warning the first time a map fails, debug level while it keeps failing."""
         (_LOGGER.debug if self._warned else _LOGGER.warning)(msg, *args)
 
@@ -95,8 +95,8 @@ class CwfisMap(CwfisEntity, ImageEntity):
             "STYLES": "",
             "CRS": "EPSG:3978",
             "BBOX": CANADA_BBOX_3978,
-            "WIDTH": 768,
-            "HEIGHT": 646,
+            "WIDTH": "768",
+            "HEIGHT": "646",
             "FORMAT": "image/png",
             "TRANSPARENT": "FALSE",
         }

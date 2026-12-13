@@ -15,6 +15,7 @@ baseline older than ALERT_BASELINE_MAX_AGE, or one that can't be read, is droppe
 
 from datetime import datetime, timedelta
 import logging
+from typing import Any
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
@@ -33,7 +34,7 @@ from .const import (
 )
 from .coordinator import CwfisConfigEntry
 from .entity import CwfisEntity
-from .helpers import clean_fire, fire_info, number, text
+from .helpers import Fire, clean_fire, fire_info, number, text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,10 +53,11 @@ async def async_setup_entry(
     async_add_entities([FireAlert(entry)])
 
 
-type Baseline = dict[tuple[str, str], tuple[str, dict]]
+# (zone id, fire id) -> (zone name, the fire as last seen from that zone)
+type Baseline = dict[tuple[str, str], tuple[str, Fire]]
 
 
-def dump_baseline(seen: Baseline, now: datetime) -> dict:
+def dump_baseline(seen: Baseline, now: datetime) -> dict[str, Any]:
     """The baseline as JSON-friendly data for the store."""
     return {
         "saved": now.isoformat(),
@@ -63,7 +65,7 @@ def dump_baseline(seen: Baseline, now: datetime) -> dict:
     }
 
 
-def load_baseline(data, now: datetime) -> Baseline | None:
+def load_baseline(data: Any, now: datetime) -> Baseline | None:
     """The baseline read back from the store, or None when there's none, it's too old, or it isn't valid.
 
     The file is checked as carefully as server data: entries that don't hold up are skipped one by one.
@@ -84,7 +86,7 @@ def load_baseline(data, now: datetime) -> Baseline | None:
         fire, raw = clean_fire(item["fire"]), item["fire"]
         zone_id, zone = text(item.get("zone_id")), text(item.get("zone"))
         distance, direction = number(raw.get("distance"), 0, 20_100), number(raw.get("bearing"), 0, 359)
-        if not zone_id or not fire["national_fire_id"] or distance is None or direction is None:
+        if fire is None or not zone_id or not fire["national_fire_id"] or distance is None or direction is None:
             continue
         fire.update(distance=distance, bearing=round(direction))
         seen[(zone_id, fire["national_fire_id"])] = (zone or zone_id, fire)
@@ -96,11 +98,11 @@ class FireAlert(CwfisEntity, EventEntity):
 
     _attr_event_types = ["new_fire_nearby", "stage_changed", "fire_grew", "fire_out"]
 
-    def __init__(self, entry):
+    def __init__(self, entry: CwfisConfigEntry) -> None:
         """Take a first snapshot of nearby fires to compare future updates against."""
         super().__init__(entry, "fire_alert")
         self._entry_id = entry.entry_id
-        self._store: Store | None = None
+        self._store: Store[dict[str, Any]] | None = None
         # Start from what's already nearby so a first start doesn't announce every fire as "new". A saved baseline,
         # if there's a usable one, replaces it in async_added_to_hass.
         self._seen = self._snapshot()
@@ -118,14 +120,20 @@ class FireAlert(CwfisEntity, EventEntity):
             self._seen = saved
             # Report what changed while Home Assistant was stopped once the entity is fully added. Home Assistant
             # only marks the entity added after this method returns, so events fired from here would be written
-            # before it has a state, and all but the last would be lost.
-            self.hass.async_create_task(self._async_report_saved_changes(), eager_start=False)
+            # before it has a state, and all but the last would be lost. If the entity is removed again before the
+            # task runs, the task is cancelled.
+            report = self.hass.async_create_task(self._async_report_saved_changes(), eager_start=False)
+
+            @callback
+            def cancel_report() -> None:
+                """Stop the report if the entity goes away before it has run."""
+                report.cancel()
+
+            self.async_on_remove(cancel_report)
         self._save()
 
     async def _async_report_saved_changes(self) -> None:
         """Fire the events for everything that changed since the saved baseline, then save the new one."""
-        if self.hass is None:  # removed again before it got this far
-            return
         self._compare()
         self._save()
 
@@ -139,21 +147,21 @@ class FireAlert(CwfisEntity, EventEntity):
         if self._store is not None:
             self._store.async_delay_save(lambda: dump_baseline(self._seen, dt_util.utcnow()), SAVE_DELAY)
 
-    def _snapshot(self) -> dict:
+    def _snapshot(self) -> Baseline:
         """(zone id, fire id) -> (zone name, fire) for every fire inside any zone's alert radius."""
-        snapshot = {}
+        snapshot: Baseline = {}
         for zone_id, zone in self.coordinator.data["zones"].items():
             for fire in zone["nearby"]:
                 snapshot[(zone_id, fire["national_fire_id"])] = (zone["name"], fire)
         return snapshot
 
-    def _alert(self, event_type: str, zone: str, fire: dict, **extra):
+    def _alert(self, event_type: str, zone: str, fire: Fire, **extra: Any) -> None:
         """Fire one event with the fire's details and the zone it's near."""
         self._trigger_event(event_type, {"zone": zone, **fire_info(fire), **extra})
         self.async_write_ha_state()
 
     @callback
-    def _handle_coordinator_update(self):
+    def _handle_coordinator_update(self) -> None:
         """Compare this update with the previous one, fire the matching events, and save the new baseline."""
         self._compare()
         self._save()
@@ -170,7 +178,8 @@ class FireAlert(CwfisEntity, EventEntity):
             old = self._seen[key][1]
             old_stage = old.get("stage_of_control_status")
             if fire.get("stage_of_control_status") != old_stage:
-                self._alert("stage_changed", zone, fire, previous_stage=STAGES.get(old_stage, old_stage))
+                previous = STAGES.get(old_stage, old_stage) if old_stage else None
+                self._alert("stage_changed", zone, fire, previous_stage=previous)
 
             size, old_size = fire.get("fire_size") or 0, old.get("fire_size") or 0
             if size >= max(old_size * GROWTH_FACTOR, old_size + GROWTH_MIN_HA):

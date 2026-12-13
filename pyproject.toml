@@ -26,3 +26,11 @@ combine-as-imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.mypy]
+# Home Assistant's strict typing (the quality scale's Platinum rule), checked by scripts/check.sh.
+python_version = "3.14"
+files = ["custom_components/cwfis"]
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-self", "truthy-iterable"]

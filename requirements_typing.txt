@@ -1,0 +1,8 @@
+# What the type check needs (the quality scale's strict-typing rule; scripts/check.sh runs it). scripts/install.sh
+# installs this into its own environment, .venv-typing/, because the tests' requirements bring an older Home
+# Assistant (see requirements_test.txt) and the integration must be checked against the release it targets.
+#
+# Bump homeassistant with every Home Assistant release, together with hacs.json (CONTRIBUTING.md, "Only the latest
+# Home Assistant").
+homeassistant==2026.12.2
+mypy==2.4.1

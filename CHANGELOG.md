@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026.12.13
+
+CWFIS now meets Home Assistant's integration quality scale up to its top tier, Platinum. What you'll notice:
+
+- **Setup checks CWFIS can be reached.** Adding the integration now makes one small request (no location) first. If
+  CWFIS can't be reached, the setup form says so and **Submit** tries again, instead of adding an entry that keeps
+  retrying.
+- **Repairs for settings that point nowhere.** When a watch zone, wind sensor or PM2.5 sensor picked on the Configure
+  form no longer exists, **Settings → Repairs** says which one and how to fix it. It clears itself once fixed.
+- **Map markers keep their entity IDs.** Each fire's marker now has a unique ID, so it keeps its entity ID (and any
+  name you give it) across restarts while the fire burns, and is removed completely when the fire goes out.
+- **Prescribed burns nearby starts disabled on new installs.** It's the least used sensor and never feeds alerts or
+  Fire threat. Existing installs keep it as it is; turn it on under **Settings → Entities** if you want it.
+- **Area burned is an area.** The area sensors now have Home Assistant's area device class, so you can show them in
+  acres from the sensor's settings. They stay in hectares unless you change that, with US units too.
+- **Fire danger lists its levels.** It's now an enum sensor (Low, Moderate, High, Very high, Extreme), so
+  automations and dashboards can offer the levels to pick from. The state values are the same as before.
+
+### Repository
+
+- `custom_components/cwfis/quality_scale.yaml` records how each quality scale rule is met, or why it doesn't apply,
+  and `manifest.json` declares `"quality_scale": "platinum"`. A test checks every rule of every tier is listed, so a
+  new rule can't be missed.
+- Strict typing: the whole integration is typed and passes `mypy --strict` (settings in `pyproject.toml`). The type
+  check runs in `scripts/check.sh`, in its own environment with the Home Assistant release CWFIS targets
+  (`requirements_typing.txt`: Home Assistant 2026.12.2 and mypy 2.4.1), because the tests' requirements still bring
+  Home Assistant 2026.10.4.
+- New tests for the setup check, repairs, marker registry entries, device classes and disabled-by-default sensors.
+
 ## 2026.12.12
 
 Dependency update. Nothing changes in how CWFIS works.

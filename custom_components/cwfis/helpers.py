@@ -1,7 +1,11 @@
 """Small helper functions with no Home Assistant state, easy to test on their own."""
 
+from collections.abc import Iterator
 from math import atan2, ceil, cos, degrees, floor, isfinite, radians, sin
+from typing import Any
 
+import aiohttp
+from homeassistant.core import HomeAssistant
 from homeassistant.util.location import distance
 
 from .const import (
@@ -16,13 +20,17 @@ from .const import (
     WATCH_DANGER_LEVELS,
 )
 
+# Plain dicts keep the data easy to store, compare and show as attributes; these names say which dict is meant.
+type Fire = dict[str, Any]  # one fire record, checked by clean_fire (plus distance/bearing once measured)
+type ZoneData = dict[str, Any]  # everything measured for Home or one watch zone (coordinator._zone_data)
+
 
 def rounded(lat: float, lon: float) -> tuple[float, float]:
     """A location as it may be sent to an outside server: rounded to about 1 km (LOCATION_DECIMALS)."""
     return round(lat, LOCATION_DECIMALS), round(lon, LOCATION_DECIMALS)
 
 
-async def read_capped(resp, limit: int) -> tuple[bytes, bool]:
+async def read_capped(resp: aiohttp.ClientResponse, limit: int) -> tuple[bytes, bool]:
     """Up to `limit` bytes of the response body, and whether that's all of it (stops reading at the limit)."""
     if resp.content_length is not None and resp.content_length > limit:
         return b"", False
@@ -52,7 +60,10 @@ def error_reason(err: BaseException) -> str:
 
 def km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance between two points in kilometres."""
-    return distance(lat1, lon1, lat2, lon2) / 1000
+    meters = distance(lat1, lon1, lat2, lon2)
+    if meters is None:  # Home Assistant only returns None when a coordinate is missing
+        raise ValueError("missing coordinate")
+    return meters / 1000
 
 
 def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
@@ -70,7 +81,7 @@ def compass(deg: float) -> str:
     ]
 
 
-def number(value, low: float, high: float) -> float | None:
+def number(value: Any, low: float, high: float) -> float | None:
     """`value` as a float when it's a finite number from `low` to `high`, else None.
 
     Server data is untrusted: JSON can carry NaN, Infinity, huge integers or true/false where a number belongs.
@@ -84,12 +95,12 @@ def number(value, low: float, high: float) -> float | None:
     return value if isfinite(value) and low <= value <= high else None
 
 
-def has_xy(lat, lon) -> bool:
+def has_xy(lat: Any, lon: Any) -> bool:
     """True when both coordinates are finite numbers inside the valid latitude/longitude range."""
     return number(lat, -90, 90) is not None and number(lon, -180, 180) is not None
 
 
-def text(value) -> str | None:
+def text(value: Any) -> str | None:
     """A text field from the server, trimmed and length-capped, or None when it's empty or not text.
 
     A whole-number ID (some agencies send numbers) is kept as text, so it can be compared and used as a key.
@@ -101,7 +112,7 @@ def text(value) -> str | None:
     return value.strip()[:MAX_TEXT] or None
 
 
-def clean_fire(properties) -> dict | None:
+def clean_fire(properties: Any) -> Fire | None:
     """One fire record from the server with every field checked, or None when it isn't a record at all.
 
     A field with the wrong type or an impossible value becomes None, as if the server had left it out: the fire is
@@ -122,7 +133,7 @@ def clean_fire(properties) -> dict | None:
     }
 
 
-def points(coords, depth: int = 0):
+def points(coords: Any, depth: int = 0) -> Iterator[list[float]]:
     """Yield every [lon, lat] pair from GeoJSON coordinates of any nesting depth.
 
     Polygons and MultiPolygons nest coordinate lists several levels deep; this walks them all
@@ -138,12 +149,12 @@ def points(coords, depth: int = 0):
             yield from points(part, depth + 1)
 
 
-def dedupe(fires: list[dict]) -> list[dict]:
+def dedupe(fires: list[Fire]) -> list[Fire]:
     """Keep one record per fire ID (the one with the newest status date).
 
     Records without an ID can't be matched, so each one is kept as-is.
     """
-    best: dict = {}
+    best: dict[str | int, Fire] = {}
     for index, fire in enumerate(fires):
         key = fire.get("national_fire_id") or index
         newest = (best[key].get("status_date") or "") if key in best else None
@@ -152,7 +163,7 @@ def dedupe(fires: list[dict]) -> list[dict]:
     return list(best.values())
 
 
-def fire_size(fire: dict) -> float:
+def fire_size(fire: Fire) -> float:
     """Fire size in hectares; missing, negative ("unknown") or impossible sizes count as 0."""
     return number(fire.get("fire_size"), 0, MAX_FIRE_SIZE_HA) or 0
 
@@ -162,16 +173,19 @@ def pct_change(now: float, before: float | None) -> int | None:
     return round((now - before) / before * 100) if before else None
 
 
-def state_as_float(hass, entity_id: str) -> float | None:
+def state_as_float(hass: HomeAssistant, entity_id: str) -> float | None:
     """Numeric state of another Home Assistant entity, or None if it's missing/unknown/non-numeric/not finite."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        return None
     try:
-        value = float(hass.states.get(entity_id).state)
-    except AttributeError, TypeError, ValueError:
+        value = float(state.state)
+    except ValueError:
         return None
     return value if isfinite(value) else None
 
 
-def fire_info(fire: dict) -> dict:
+def fire_info(fire: Fire) -> dict[str, Any]:
     """Human-readable attributes for one fire.
 
     Distance and direction are relative to whichever zone the fire was measured from.
@@ -180,7 +194,7 @@ def fire_info(fire: dict) -> dict:
     return {
         "fire": fire["national_fire_id"],
         "agency": fire.get("agency_code"),
-        "stage_of_control": STAGES.get(stage, stage),
+        "stage_of_control": STAGES.get(stage, stage) if stage else None,
         "size_ha": fire.get("fire_size"),
         "distance_km": fire["distance"],
         "direction": compass(fire["bearing"]),
@@ -188,7 +202,7 @@ def fire_info(fire: dict) -> dict:
     }
 
 
-def air_quality(pm25: float, scale: str) -> dict:
+def air_quality(pm25: float, scale: str) -> dict[str, Any]:
     """Air quality level for a PM2.5 value (µg/m³) on the US AQI ("us_aqi") or Canada's AQHI-Plus ("ca_aqhi").
 
     Returns the level key, the index number, its severity (the level's position, 0 = best) and the advice.
@@ -214,7 +228,7 @@ def air_quality(pm25: float, scale: str) -> dict:
     raise AssertionError("unreachable")  # the last level catches everything
 
 
-def fire_threat(zone: dict, danger_km: float, warning_km: float) -> tuple[str, str]:
+def fire_threat(zone: ZoneData, danger_km: float, warning_km: float) -> tuple[str, str]:
     """Fire threat level for one zone's data, and the reason for it.
 
     danger:  a fire that isn't under control, or a fire perimeter, within danger_km.
@@ -224,10 +238,12 @@ def fire_threat(zone: dict, danger_km: float, warning_km: float) -> tuple[str, s
     nearest, perimeter, hotspot = zone["nearest"], zone["perimeter"], zone.get("hotspot_distance")
     uncontrolled = next((f for f in zone["nearby"] if f.get("stage_of_control_status") != "UC"), None)
 
-    def fire_text(fire):
-        stage = fire.get("stage_of_control_status")
+    def fire_text(fire: Fire) -> str:
+        """How a fire is described in the reason: stage, ID, distance and direction."""
+        stage: str | None = fire.get("stage_of_control_status")
+        label = STAGES.get(stage, stage) if stage else "Active"
         return (
-            f"{STAGES.get(stage, stage or 'Active').lower().capitalize()} fire {fire['national_fire_id']} "
+            f"{label.lower().capitalize()} fire {fire['national_fire_id']} "
             f"{fire['distance']} km {compass(fire['bearing'])}"
         )
 

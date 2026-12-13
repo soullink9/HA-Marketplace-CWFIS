@@ -7,6 +7,7 @@ Add a test whenever a real-world data problem turns up, so it can never come bac
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 import pytest
 
 from fakes import FIRE_LAT, FIRE_LON, attribute, fire, forecast, near, perimeter, set_up, states, update
@@ -320,3 +321,27 @@ async def test_malformed_optional_responses_each_go_unknown_on_their_own(hass, s
         "fire_nearby": "on",
         "fire_threat": "watch",
     }
+
+
+async def test_device_classes_and_units(hass, servers, freezer):
+    freezer.move_to(DAY)
+    servers.data = {"fires": [fire("2026_QC_1", size=120)], "last_year": [], "danger": [3]}
+    entry = await set_up(hass)
+    # Fire danger lists its levels, with the state values earlier versions used.
+    assert states(hass, entry, "danger") == {"danger": "Very high"}
+    assert attribute(hass, entry, "danger", "device_class") == "enum"
+    assert attribute(hass, entry, "danger", "options") == ["Low", "Moderate", "High", "Very high", "Extreme"]
+    # Areas are areas, reported in hectares as the agencies give them.
+    for key in ("area", "qc_area"):
+        assert attribute(hass, entry, key, "device_class") == "area"
+        assert attribute(hass, entry, key, "unit_of_measurement") == "ha"
+    assert states(hass, entry, "area") == {"area": "120"}
+
+
+async def test_areas_stay_in_hectares_with_us_units(hass, servers, freezer):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    freezer.move_to(DAY)
+    servers.data = {"fires": [fire("2026_QC_1", size=120)], "last_year": []}
+    entry = await set_up(hass)
+    assert attribute(hass, entry, "area", "unit_of_measurement") == "ha"
+    assert states(hass, entry, "area") == {"area": "120"}

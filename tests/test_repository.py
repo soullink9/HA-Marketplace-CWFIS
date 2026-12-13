@@ -1,10 +1,12 @@
 """Checks across the repository: translations, the blueprint, the minimum Home Assistant everywhere it's named,
-and that the README links every docs page."""
+that the README links every docs page, and the quality scale."""
 
 import json
 from pathlib import Path
 import re
+import tomllib
 
+from homeassistant.util.yaml import load_yaml_dict
 import pytest
 
 from custom_components.cwfis import const
@@ -91,3 +93,49 @@ def test_the_manifest_has_what_the_marketplace_needs():
     assert manifest["requirements"] == []
     hacs = json.loads((ROOT / "hacs.json").read_text())
     assert "zip_release" not in hacs  # the Marketplace installs custom_components/cwfis/ from the tagged source
+
+
+# Home Assistant's quality scale rules by tier, from its developer docs (integration-quality-scale/_includes/
+# tiers.json, checked 2026-12-13). hassfest only checks quality_scale.yaml for core integrations, so this does it here.
+QUALITY_SCALE_TIERS = {
+    "bronze": [
+        "action-setup", "appropriate-polling", "brands", "common-modules", "config-flow-test-coverage", "config-flow",
+        "dependency-transparency", "docs-actions", "docs-triggers", "docs-conditions", "docs-high-level-description",
+        "docs-installation-instructions", "docs-removal-instructions", "entity-event-setup", "entity-unique-id",
+        "has-entity-name", "runtime-data", "test-before-configure", "test-before-setup", "unique-config-entry",
+    ],
+    "silver": [
+        "action-exceptions", "config-entry-unloading", "docs-configuration-parameters", "docs-installation-parameters",
+        "entity-unavailable", "integration-owner", "log-when-unavailable", "parallel-updates",
+        "reauthentication-flow", "test-coverage",
+    ],
+    "gold": [
+        "devices", "diagnostics", "discovery-update-info", "discovery", "docs-data-update", "docs-examples",
+        "docs-known-limitations", "docs-supported-devices", "docs-supported-functions", "docs-troubleshooting",
+        "docs-use-cases", "dynamic-devices", "entity-category", "entity-device-class", "entity-disabled-by-default",
+        "entity-translations", "exception-translations", "icon-translations", "reconfiguration-flow",
+        "repair-issues", "stale-devices",
+    ],
+    "platinum": ["async-dependency", "inject-websession", "strict-typing"],
+}  # fmt: skip
+
+
+def test_the_quality_scale_meets_every_rule_of_the_declared_tier():
+    manifest = json.loads((INTEGRATION / "manifest.json").read_text())
+    assert manifest["quality_scale"] == "platinum"
+    rules = load_yaml_dict(str(INTEGRATION / "quality_scale.yaml"))["rules"]
+    every_rule = [rule for tier in QUALITY_SCALE_TIERS.values() for rule in tier]
+    assert sorted(rules) == sorted(every_rule), "quality_scale.yaml must list exactly the quality scale's rules"
+    for rule, value in rules.items():
+        status = value["status"] if isinstance(value, dict) else value
+        assert status in {"done", "exempt"}, f"{rule} is {status}"
+        if status == "exempt":
+            assert isinstance(value, dict) and len(value.get("comment", "")) > 10, f"{rule} is exempt without a reason"
+
+
+def test_strict_typing_is_switched_on():
+    """The Platinum strict-typing rule: scripts/check.sh runs mypy with these settings on the integration."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert pyproject["tool"]["mypy"]["strict"] is True
+    assert pyproject["tool"]["mypy"]["files"] == ["custom_components/cwfis"]
+    assert "mypy" in (ROOT / "scripts" / "check.sh").read_text()

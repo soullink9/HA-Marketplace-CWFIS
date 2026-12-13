@@ -1,9 +1,10 @@
-"""Config flow: one-click setup, and the Configure (options) form for everything else.
+"""Config flow: one-click setup (after checking CWFIS can be reached), and the Configure (options) form.
 
 Saving the options form reloads the integration automatically (OptionsFlowWithReload),
 so new zones, provinces or maps appear straight away.
 """
 
+import logging
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -47,7 +48,10 @@ from .const import (
     MAPS,
     PROVINCES,
 )
-from .coordinator import CwfisConfigEntry
+from .coordinator import FETCH_ERRORS, CwfisConfigEntry, async_check_service
+from .helpers import error_reason
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _number(low: float, high: float, step: float, unit: str) -> NumberSelector:
@@ -99,8 +103,16 @@ class CwfisConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Create the entry straight away; no questions needed."""
-        # Only one CWFIS entry is allowed ("single_config_entry" in manifest.json).
+        """Check CWFIS can be reached, then create the entry; no questions needed.
+
+        When CWFIS can't be reached, an empty form shows the error; submitting it tries again. Only one CWFIS entry
+        is allowed ("single_config_entry" in manifest.json), which Home Assistant enforces before this step.
+        """
+        try:
+            await async_check_service(self.hass)
+        except FETCH_ERRORS as err:
+            _LOGGER.debug("CWFIS can't be reached: %s", error_reason(err))
+            return self.async_show_form(step_id="user", errors={"base": "cannot_connect"})
         return self.async_create_entry(title="CWFIS", data={})
 
     @staticmethod

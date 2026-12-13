@@ -19,22 +19,27 @@ a malformed record or value is skipped (or treated as missing) instead of failin
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from collections.abc import Awaitable, Iterator
+from datetime import UTC, date, datetime, timedelta
 from itertools import islice
 import json
 import logging
 from math import cos, radians
+from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_PM25,
     CONF_RADIUS,
     CONF_SMOKE_RADIUS,
+    CONF_WIND,
     CONF_ZONES,
     CWFIF_WFS,
     DANGER_LEVELS,
@@ -49,6 +54,7 @@ from .const import (
     LAYER_REPORTED,
     LEGACY_WFS,
     LOCATION_ROUNDING_KM,
+    MAX_CHECK_BYTES,
     MAX_FORECAST_BYTES,
     MAX_PARALLEL_REQUESTS,
     MAX_PERIMETER_VERTICES,
@@ -60,6 +66,8 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .helpers import (
+    Fire,
+    ZoneData,
     bearing,
     clean_fire,
     dedupe,
@@ -90,25 +98,25 @@ FETCH_ERRORS = (
 )
 
 
-def _properties(feature: dict) -> dict:
+def _properties(feature: dict[str, Any]) -> dict[str, Any]:
     """A feature's properties, or an empty dict when they're missing or not an object."""
     properties = feature.get("properties")
     return properties if isinstance(properties, dict) else {}
 
 
-def _has_lat_lon(properties: dict) -> bool:
+def _has_lat_lon(properties: dict[str, Any]) -> bool:
     """True when a hotspot's properties hold a usable lat/lon pair."""
     return has_xy(properties.get("lat"), properties.get("lon"))
 
 
-def _perimeter_distances(lat: float, lon: float, perimeters: list[dict] | None) -> list[float]:
+def _perimeter_distances(lat: float, lon: float, perimeters: list[dict[str, Any]] | None) -> list[float]:
     """Distance (km) from a point to every vertex of every fire perimeter.
 
     The closest vertex stands in for the nearest fire edge: exact point-to-polygon distance isn't worth the code
     for a number shown to one decimal of a kilometre.
     """
 
-    def vertices():
+    def vertices() -> Iterator[list[float]]:
         """Every usable vertex of every perimeter, in order."""
         for perimeter in perimeters or []:
             geometry = perimeter.get("geometry")
@@ -120,7 +128,7 @@ def _perimeter_distances(lat: float, lon: float, perimeters: list[dict] | None) 
     return [km(lat, lon, y, x) for x, y, *_ in islice(vertices(), MAX_PERIMETER_VERTICES)]
 
 
-def _danger_codes(danger: list[dict] | None) -> list[int]:
+def _danger_codes(danger: list[dict[str, Any]] | None) -> list[int]:
     """The valid fire danger codes (0 to 4) in the polygons around a point; any other value means "no data"."""
     codes = []
     for polygon in danger or []:
@@ -135,10 +143,80 @@ def _utc_stamp(when: datetime) -> str:
     return dt_util.as_utc(when).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+async def fetch_json(
+    session: aiohttp.ClientSession, url: str, params: dict[str, Any], limit: int, timeout: int, outcome: dict[str, Any]
+) -> Any:
+    """GET a JSON document, with every rule an outside request follows; returns the decoded JSON.
+
+    No redirects are followed (a moved server is a failed request, not a new address taken on trust), the answer
+    must be HTTP 200 with a JSON content type, and reading stops at `limit` bytes. Raises one of FETCH_ERRORS on any
+    failure. The HTTP status and size go into `outcome`, for the diagnostics download. The setup step uses this too,
+    to check the servers can be reached before the entry is created.
+    """
+    async with session.get(
+        url, params=params, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False
+    ) as resp:
+        outcome["status"] = resp.status
+        resp.raise_for_status()
+        if resp.status != 200:
+            raise ValueError(f"unexpected HTTP {resp.status} (redirects aren't followed)")
+        if not (resp.content_type or "").endswith("json"):
+            raise ValueError(f"response isn't JSON ({str(resp.content_type)[:50]})")
+        body, complete = await read_capped(resp, limit)
+    outcome["bytes"] = len(body)
+    if not complete:
+        raise ValueError(f"response is larger than {limit // 1024} kB")
+    # The standard library's parser, as aiohttp's resp.json() uses: it accepts NaN and Infinity, which the value
+    # checks then treat as missing.
+    return json.loads(body)
+
+
+def features_of(body: Any) -> list[dict[str, Any]]:
+    """The GeoJSON features (only those that are objects) in a WFS response.
+
+    Raises ValueError when the response isn't a feature collection, so it counts as a failed request.
+    """
+    features = body.get("features") if isinstance(body, dict) else None
+    if not isinstance(features, list):
+        raise ValueError("response is not a GeoJSON feature collection")
+    return [feature for feature in features if isinstance(feature, dict)]
+
+
+async def async_check_service(hass: HomeAssistant) -> None:
+    """Make sure CWFIS answers, with the smallest request it takes: one fire ID from the reported fires layer.
+
+    Used when the integration is added, so a Home Assistant that can't reach CWFIS gets an error on the spot rather
+    than an entry that keeps retrying. Sends no location. Raises one of FETCH_ERRORS when CWFIS can't be reached or
+    answers with something that isn't a feature collection.
+    """
+    params = {
+        "SERVICE": "WFS",
+        "REQUEST": "GetFeature",
+        "OUTPUTFORMAT": "application/json",
+        "VERSION": "2.0.0",
+        "TYPENAMES": LAYER_REPORTED,
+        "PROPERTYNAME": "national_fire_id",
+        "COUNT": "1",
+    }
+    session = async_get_clientsession(hass)
+    features_of(await fetch_json(session, CWFIF_WFS, params, MAX_CHECK_BYTES, 30, {}))
+
+
+# Repair issue IDs for a missing zone or sensor are this prefix plus its entity ID.
+MISSING_ENTITY_ISSUE = "missing_entity_"
+
+
+def repair_issue_ids(hass: HomeAssistant) -> list[str]:
+    """The IDs of every repair issue CWFIS has raised."""
+    return [issue_id for domain, issue_id in ir.async_get(hass).issues if domain == DOMAIN]
+
+
+# The data dict every entity reads (built in _async_update_data); see "The data dict" in docs/Development.md.
+type CwfisData = dict[str, Any]
 type CwfisConfigEntry = ConfigEntry[CwfisCoordinator]
 
 
-class CwfisCoordinator(DataUpdateCoordinator[dict]):
+class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
     """Fetches and combines all CWFIS data for the integration."""
 
     config_entry: CwfisConfigEntry
@@ -150,68 +228,44 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
         self.radius = entry.options.get(CONF_RADIUS, DEFAULT_RADIUS)
         self.smoke_radius = entry.options.get(CONF_SMOKE_RADIUS, DEFAULT_SMOKE_RADIUS)
         self.zone_ids = entry.options.get(CONF_ZONES, [])
-        self._last_year_cache: dict = {}  # last year's totals only change once a day
+        # Last year's totals only change once a day: the day they were fetched, and the totals.
+        self._last_year_date: date | None = None
+        self._last_year_totals: dict[str, int] | None = None
         # Home and every watch zone each make four requests at once; this keeps the servers from seeing a burst.
         self._request_slots = asyncio.Semaphore(MAX_PARALLEL_REQUESTS)
         # How the last request to each layer went, for the diagnostics download (never the response itself).
-        self.last_requests: dict[str, dict] = {}
+        self.last_requests: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------
     # Low-level requests
     # ------------------------------------------------------------------
-    async def _get_json(self, name: str, url: str, params: dict, limit: int, timeout: int):
-        """GET a JSON document, with every rule an outside request follows; returns the decoded JSON.
+    async def _get_json(self, name: str, url: str, params: dict[str, Any], limit: int, timeout: int) -> Any:
+        """GET a JSON document through fetch_json, a few at a time, noting how it went under `name`.
 
-        No redirects are followed (a moved server is a failed request, not a new address taken on trust), the
-        answer must be HTTP 200 with a JSON content type, and reading stops at `limit` bytes. Raises one of
-        FETCH_ERRORS on any failure. `name` labels the request in the diagnostics download.
+        `name` labels the request in the diagnostics download. Raises one of FETCH_ERRORS on any failure.
         """
-        outcome: dict = {"at": dt_util.utcnow().isoformat()}
+        outcome: dict[str, Any] = {"at": dt_util.utcnow().isoformat()}
         self.last_requests[name] = outcome
         try:
-            async with (
-                self._request_slots,
-                self.session.get(
-                    url, params=params, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False
-                ) as resp,
-            ):
-                outcome["status"] = resp.status
-                resp.raise_for_status()
-                if resp.status != 200:
-                    raise ValueError(f"unexpected HTTP {resp.status} (redirects aren't followed)")
-                if not (resp.content_type or "").endswith("json"):
-                    raise ValueError(f"response isn't JSON ({str(resp.content_type)[:50]})")
-                body, complete = await read_capped(resp, limit)
-            outcome["bytes"] = len(body)
-            if not complete:
-                raise ValueError(f"response is larger than {limit // 1024} kB")
-            # The standard library's parser, as aiohttp's resp.json() uses: it accepts NaN and Infinity, which the
-            # value checks then treat as missing.
-            return json.loads(body)
+            async with self._request_slots:
+                return await fetch_json(self.session, url, params, limit, timeout, outcome)
         except FETCH_ERRORS as err:
             outcome["error"] = error_reason(err)
             raise
 
-    async def _wfs(self, url: str, params: dict) -> list[dict]:
-        """Run a WFS GetFeature request and return the GeoJSON features (only those that are objects).
-
-        Raises ValueError when the response isn't a feature collection, so it counts as a failed request.
-        """
-        name = params.get("TYPENAMES") or params.get("TYPENAME")
+    async def _wfs(self, url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Run a WFS GetFeature request and return the GeoJSON features (see features_of)."""
+        name = str(params.get("TYPENAMES") or params.get("TYPENAME"))
         params = {"SERVICE": "WFS", "REQUEST": "GetFeature", "OUTPUTFORMAT": "application/json", **params}
-        body = await self._get_json(name, url, params, MAX_WFS_BYTES, 60)
-        features = body.get("features") if isinstance(body, dict) else None
-        if not isinstance(features, list):
-            raise ValueError("response is not a GeoJSON feature collection")
-        return [feature for feature in features if isinstance(feature, dict)]
+        return features_of(await self._get_json(name, url, params, MAX_WFS_BYTES, 60))
 
-    async def _cwfif(self, layer: str, fields: str, cql: str) -> list[dict]:
+    async def _cwfif(self, layer: str, fields: str, cql: str) -> list[Fire]:
         """Query a CWFIF fire layer with a CQL filter; returns each fire's checked properties (see clean_fire)."""
         params = {"VERSION": "2.0.0", "TYPENAMES": layer, "PROPERTYNAME": fields, "CQL_FILTER": cql}
         features = await self._wfs(CWFIF_WFS, params)
         return [fire for feature in features if (fire := clean_fire(feature.get("properties"))) is not None]
 
-    async def _around(self, layer: str, fields: str, lat: float, lon: float, reach_km: float) -> list[dict]:
+    async def _around(self, layer: str, fields: str, lat: float, lon: float, reach_km: float) -> list[dict[str, Any]]:
         """Query a legacy CWFIS layer for features inside a box of ±reach_km around a point.
 
         WFS 1.0.0 is used on purpose: it keeps the BBOX in plain lon/lat order. The box is centred on the rounded
@@ -232,7 +286,7 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
             },
         )
 
-    async def _optional(self, coro):
+    async def _optional[T](self, coro: Awaitable[T]) -> T | None:
         """Await an optional request; on any failure log at debug level and return None."""
         try:
             return await coro
@@ -243,7 +297,7 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
     # ------------------------------------------------------------------
     # Main update
     # ------------------------------------------------------------------
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> CwfisData:
         """Build the data dict every entity reads from."""
         year = dt_util.now().year
         midnight = _utc_stamp(dt_util.start_of_local_day())
@@ -265,15 +319,14 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
             ) from err
 
         # Fires that already existed at local midnight; anything else was reported today.
-        known = await self._optional(
+        known_fires = await self._optional(
             self._cwfif(
                 LAYER_REPORTED,
                 "national_fire_id",
                 f"fire_year={year} AND record_start BEFORE {midnight} AND record_end AFTER {midnight}",
             )
         )
-        if known is not None:
-            known = {fire["national_fire_id"] for fire in known}
+        known = None if known_fires is None else {fire["national_fire_id"] for fire in known_fires}
 
         burns = await self._optional(
             self._cwfif(LAYER_PRESCRIBED, "national_fire_id,stage_of_control_status,latitude,longitude", now_cql)
@@ -295,6 +348,8 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
 
         # Measure from Home and every watch zone at the same time; each zone makes its own optional requests.
         zones = self._zones()
+        if self.hass.state is CoreState.running:  # while it starts, other integrations' entities may not exist yet
+            self.check_settings()
         zone_requests = [self._zone_data(name, lat, lon, trackable, burns) for name, lat, lon in zones.values()]
         zone_results = await asyncio.gather(*zone_requests)
         by_zone = dict(zip(zones, zone_results))
@@ -347,7 +402,7 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
         }
 
     @staticmethod
-    def _by_province(fires: list[dict], season: list[dict], burning: list[dict]) -> dict:
+    def _by_province(fires: list[Fire], season: list[Fire], burning: list[Fire]) -> dict[str, dict[str, int]]:
         """Active fires and this season's area burned (ha) for each reporting agency, in code order."""
         provinces = {}
         for code in sorted({fire["agency_code"] for fire in fires}):
@@ -358,22 +413,58 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
             }
         return provinces
 
+    @callback
+    def check_settings(self) -> None:
+        """Raise a repair for each watch zone or sensor on the Configure form that no longer exists.
+
+        The user fixes it on the Configure form (pick another, or clear it), so the repair says where; it goes away
+        by itself once the entity is back or no longer in the settings. An entity that exists but is unavailable
+        isn't missing: that's usually temporary, and its own integration reports it.
+        """
+        options = self.config_entry.options
+        in_use = {zone_id: "zones" for zone_id in self.zone_ids if zone_id != "zone.home"}
+        for key in (CONF_WIND, CONF_PM25):
+            if entity_id := options.get(key):
+                in_use[entity_id] = key
+        missing = {entity_id: key for entity_id, key in in_use.items() if self.hass.states.get(entity_id) is None}
+
+        for issue_id in repair_issue_ids(self.hass):
+            if issue_id.removeprefix(MISSING_ENTITY_ISSUE) not in missing:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        for entity_id, key in missing.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{MISSING_ENTITY_ISSUE}{entity_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=f"missing_{key}",
+                translation_placeholders={"entity_id": entity_id},
+            )
+
     # ------------------------------------------------------------------
     # Per-zone proximity
     # ------------------------------------------------------------------
-    def _zones(self) -> dict:
+    def _zones(self) -> dict[str, tuple[str, float, float]]:
         """Home plus every configured extra zone that still exists: id -> (name, lat, lon)."""
-        found = {"home": ("Home", self.hass.config.latitude, self.hass.config.longitude)}
+        found: dict[str, tuple[str, float, float]] = {
+            "home": ("Home", self.hass.config.latitude, self.hass.config.longitude)
+        }
         for zone_id in self.zone_ids:
             state = self.hass.states.get(zone_id)
             if zone_id == "zone.home" or not state:
                 continue
-            lat, lon = state.attributes.get("latitude"), state.attributes.get("longitude")
-            if has_xy(lat, lon):
+            lat, lon = (
+                number(state.attributes.get("latitude"), -90, 90),
+                number(state.attributes.get("longitude"), -180, 180),
+            )
+            if lat is not None and lon is not None:
                 found[zone_id] = (state.name, lat, lon)
         return found
 
-    async def _zone_data(self, name: str, lat: float, lon: float, fires: list[dict], burns: list | None) -> dict:
+    async def _zone_data(
+        self, name: str, lat: float, lon: float, fires: list[Fire], burns: list[Fire] | None
+    ) -> ZoneData:
         """Everything measured relative to one zone."""
         radius = self.radius
         spots, perims, danger, smoke = await asyncio.gather(
@@ -424,11 +515,10 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
     # ------------------------------------------------------------------
     # Optional extras
     # ------------------------------------------------------------------
-    async def _last_year(self, year: int) -> dict | None:
+    async def _last_year(self, year: int) -> dict[str, int] | None:
         """Season totals exactly as they stood at this moment last year (fetched once a day)."""
-        cache = self._last_year_cache
         today = dt_util.now().date()
-        if cache.get("date") != today:
+        if self._last_year_date != today:
             now = dt_util.utcnow()
             try:
                 then = now.replace(year=now.year - 1)
@@ -443,11 +533,12 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
                 )
             )
             if prev is None:  # request failed: keep yesterday's value rather than going blank
-                return cache.get("value")
-            cache.update(date=today, value={"total": len(prev), "area": round(sum(fire_size(f) for f in prev))})
-        return cache["value"]
+                return self._last_year_totals
+            self._last_year_date = today
+            self._last_year_totals = {"total": len(prev), "area": round(sum(fire_size(f) for f in prev))}
+        return self._last_year_totals
 
-    async def _smoke_forecast(self, lat: float, lon: float) -> dict | None:
+    async def _smoke_forecast(self, lat: float, lon: float) -> dict[str, Any] | None:
         """Forecast PM2.5 at a zone now, and its highest over the next 24 h and 48 h (Open-Meteo / ECMWF CAMS).
 
         The forecast grid is about 10 km across, so the rounded location gives the same answer as the exact one.
@@ -479,14 +570,15 @@ class CwfisCoordinator(DataUpdateCoordinator[dict]):
             except ValueError:
                 continue
 
-        def peak(hours: int):
-            """(time, value) of the highest reading from an hour ago until `hours` ahead."""
+        def peak(hours: int) -> tuple[datetime, float] | None:
+            """(time, value) of the highest reading from an hour ago until `hours` ahead; None when there's none."""
             window = [p for p in series if now - timedelta(hours=1) <= p[0] <= now + timedelta(hours=hours)]
-            return max(window, key=lambda p: p[1], default=(None, None))
+            return max(window, key=lambda p: p[1], default=None)
 
-        (t24, v24), (t48, v48) = peak(24), peak(48)
-        if v24 is None:  # no usable forecast values
+        peak_24h, peak_48h = peak(24), peak(48)
+        if peak_24h is None or peak_48h is None:  # no usable forecast values (the 48 h window holds the 24 h one)
             return None
+        (t24, v24), (t48, v48) = peak_24h, peak_48h
         # The current hour's value: the latest one that isn't in the future.
         current = [p for p in series if now - timedelta(hours=1) <= p[0] <= now]
         return {

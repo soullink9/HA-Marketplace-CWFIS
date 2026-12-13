@@ -34,7 +34,10 @@ EXPECTED_UNIQUE_IDS = sorted(
         )
     ]
     + ["fire_upwind", "wildfire_smoke", "fire_alert", "map_fire_danger", "map_fire_danger_tomorrow"]
+    + ["fire_2026_QC_1"]  # the map marker for the one active fire
 )
+# Less used sensors that start disabled on a new install.
+DISABLED_BY_DEFAULT = {"prescribed", "zone.cottage_prescribed"}
 
 # Entity names, by unique ID without the entry ID. A new install's entity IDs come from them, so they stay the same
 # from version to version too. They come from translations/en.json, with icons from icons.json (see entity.py).
@@ -48,6 +51,7 @@ EXPECTED_NAMES = {
     "fire_nearby": "Fire within alert radius",
     "fire_upwind": "Fire upwind",
     "fires_vs_last_year": "Fires vs last year",
+    "fire_2026_QC_1": "QC 1",
     "hotspots": "Hotspots nearby (24h)",
     "map_fire_danger": "Fire danger map",
     "map_fire_danger_tomorrow": "Fire danger forecast map (tomorrow)",
@@ -80,7 +84,7 @@ EXPECTED_NAMES = {
 async def test_setup_creates_every_entity_with_its_id_name_and_icon(hass, servers, freezer):
     freezer.move_to(DAY)
     servers.data = {"fires": [fire("2026_QC_1")], "last_year": []}
-    entry = await set_up(hass)
+    entry = await set_up(hass, enable_all=False)
     assert entry.state is ConfigEntryState.LOADED
 
     registry = er.async_get(hass)
@@ -88,10 +92,15 @@ async def test_setup_creates_every_entity_with_its_id_name_and_icon(hass, server
     assert sorted(e.unique_id.removeprefix(f"{ENTRY_ID}_") for e in entities) == EXPECTED_UNIQUE_IDS
     for entity in entities:
         key = entity.unique_id.removeprefix(f"{ENTRY_ID}_")
+        assert "default" in ICONS["entity"][entity.domain][entity.translation_key], f"{key} has no icon"
+        if key in DISABLED_BY_DEFAULT:
+            assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            assert entity.original_name == EXPECTED_NAMES[key]
+            continue
+        assert entity.disabled_by is None
         state = hass.states.get(entity.entity_id)
         assert state is not None, f"{entity.entity_id} has no state"
         assert state.attributes["friendly_name"] == f"CWFIS {EXPECTED_NAMES[key]}"
-        assert "default" in ICONS["entity"][entity.domain][entity.translation_key], f"{key} has no icon"
     # One map marker for the one active fire, named after it.
     assert hass.states.async_entity_ids("geo_location") == ["geo_location.cwfis_qc_1"]
 

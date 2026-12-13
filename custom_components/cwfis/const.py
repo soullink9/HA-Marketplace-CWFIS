@@ -92,6 +92,7 @@ MAX_MAP_BYTES = 10 * 1024 * 1024  # a rendered map is well under 1 MB
 # their cap is generous; it only stops a runaway response from filling Home Assistant's memory.
 MAX_WFS_BYTES = 64 * 1024 * 1024
 MAX_FORECAST_BYTES = 1024 * 1024  # a three-day hourly forecast for one point is a few kB
+MAX_CHECK_BYTES = 64 * 1024  # the setup check asks for one fire ID; the answer is well under 1 kB
 MAX_PARALLEL_REQUESTS = 4  # requests in flight at once; Home and every watch zone each make four
 
 # ---------------------------------------------------------------------------
