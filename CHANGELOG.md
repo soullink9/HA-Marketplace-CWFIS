@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.21.2
+
+Fixes a failed check on GitHub. Nothing changes in how CWFIS works.
+
+### Repository
+
+- `manifest.json` lists its keys in the order Home Assistant's own check (hassfest) requires: domain, name, then
+  alphabetical. 2026.12.21 added two in the wrong place, so hassfest failed on GitHub. A test now checks the order.
+
 ## 2026.12.21
 
 Polish: a ready-made dashboard, alerts that read well in your own units, a tidier settings form, and French.

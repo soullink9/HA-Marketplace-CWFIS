@@ -1,6 +1,10 @@
 {
   "domain": "cwfis",
   "name": "Canadian Wildland Fire Information System",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "categories": [
     "weather_alerts.public_warnings",
     "weather_alerts.air_quality_pollen"
@@ -9,10 +13,6 @@
     "@soullink9"
   ],
   "config_flow": true,
-  "after_dependencies": [
-    "frontend",
-    "http"
-  ],
   "dependencies": [
     "websocket_api"
   ],
@@ -23,5 +23,5 @@
   "quality_scale": "platinum",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2026.12.21"
+  "version": "2026.12.21.2"
 }

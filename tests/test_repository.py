@@ -125,6 +125,12 @@ def test_public_links_point_at_github_and_no_relative_link_is_broken():
             assert (page.parent / target.split("#")[0]).exists(), f"{page.name} links to missing {target}"
 
 
+def test_the_manifest_keys_are_in_hassfests_order():
+    """hassfest runs only on GitHub, and rejects a manifest that isn't domain, name, then the rest alphabetically."""
+    keys = list(json.loads((INTEGRATION / "manifest.json").read_text()))
+    assert keys == ["domain", "name", *sorted(set(keys) - {"domain", "name"})]
+
+
 def test_the_manifest_has_what_the_marketplace_needs():
     manifest = json.loads((INTEGRATION / "manifest.json").read_text())
     assert manifest["codeowners"] == ["@soullink9"]
