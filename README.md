@@ -21,14 +21,14 @@ Canada's national wildfire data in Home Assistant. See the national fire summary
 - A **per-province breakdown**, with optional sensors for the provinces you care about.
 - **How close fires are** to Home and to any other zones you pick (a cottage, family, a trip): the nearest fire, fires inside your alert radius, satellite hotspots and fire perimeters, prescribed burns and the local fire danger.
 - **What it means for you**: a **Smoke impact** level (US AQI or Canada's AQHI) and a **Fire threat** level (None, Watch, Warning or Danger) for each zone, each with plain-language advice, the reason and when smoke will be at its worst, in miles or kilometres to match your Home Assistant.
-- **A ready-made dashboard**: pick **CWFIS** when you add a dashboard and get every zone's threat and smoke, a map of every active fire, and Canada's season at a glance. It follows your zones, provinces and maps by itself.
+- **A ready-made dashboard**: pick **CWFIS** when you add a dashboard and get every zone's threat and smoke, a 48-hour smoke forecast, a map and lists of active fires, and Canada's season by province and against last year. It follows your zones, provinces and maps by itself.
 - **Fire alerts**: a new fire near you, a change in its stage of control, a big jump in size, or a fire declared out, with two [notification blueprints](docs/Dashboards-and-Automations.md#notifications) whose messages say which fire, how big and how far, and open the map when tapped.
 - **Smoke**: a 24- and 48-hour PM2.5 forecast for every zone, a **fire upwind** check using your own wind sensor, and a **wildfire smoke** check using your own air-quality sensor.
 - **Maps**: a marker for every active fire on Home Assistant's built-in Map card, plus optional Canada-wide maps of fire danger, smoke and hotspots.
 - **English and French.** CWFIS follows Home Assistant's language, or the one you pick. The French translation is AI-generated and may contain errors.
 - Setup and settings are done entirely in the UI, with no YAML, API keys or extra packages.
 
-![The CWFIS dashboard, with made-up fires: a Danger and a High risk alert for Home, a Warning for the cottage, and the closest fires](docs/images/dashboard-overview.png)
+![The CWFIS dashboard, with made-up fires: a Danger and a High risk alert for Home, a Warning for the cottage, the 48-hour smoke forecast, and the closest fires](docs/images/dashboard-overview.png)
 
 Everything appears on a single **CWFIS** device, ready for dashboards, automations and notifications. This is a hobby project, not an emergency alert system. For evacuations and safety decisions, always follow your local authorities.
 

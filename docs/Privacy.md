@@ -12,7 +12,7 @@ There are no accounts, API keys, analytics or tracking. Nothing is stored anywhe
 
 Locations are rounded to two decimal places (about 1 km) before they leave Home Assistant. Distances and directions are worked out on your own Home Assistant from the exact location, and the search boxes are widened by the rounding, so nothing near the edge of your radius is missed.
 
-The CWFIS dashboard and its script are served by your own Home Assistant and fetch nothing from anywhere else. Like any web request, these servers also see your public IP address. Your wind and PM2.5 sensors are read locally and never sent anywhere.
+The CWFIS dashboard and its scripts are served by your own Home Assistant and fetch nothing from anywhere else. Like any web request, these servers also see your public IP address. Your wind and PM2.5 sensors are read locally and never sent anywhere.
 
 For how those services handle requests, see their own sites: [Open-Meteo](https://open-meteo.com/en/licence) and [Natural Resources Canada](https://natural-resources.canada.ca/).
 

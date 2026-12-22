@@ -1,5 +1,5 @@
 // The CWFIS dashboard strategy, without a browser: what buildDashboard() makes from the integration's layout.
-// Run with: node --test tests/frontend/
+// Run with: node --test tests/frontend/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -28,21 +28,22 @@ const LAYOUT = {
     fire_alert: "event.cwfis_fire_alert",
   },
   provinces: [],
-  maps: [],
+  maps: {},
+  pm25: null,
 };
 
 /** Every card in a view, including those inside sections. */
 const cards = (view) => [...(view.cards ?? []), ...(view.sections ?? []).flatMap((section) => section.cards)];
 
-test("three views: overview, map and Canada", () => {
+test("five views: overview, map, fires, smoke and Canada", () => {
   const { views } = buildDashboard(LAYOUT, "en");
   assert.deepEqual(
     views.map((view) => view.path),
-    ["overview", "map", "canada"],
+    ["overview", "map", "fires", "smoke", "canada"],
   );
 });
 
-test("one section per zone, with the status card, its tiles and the closest fires", () => {
+test("one section per zone, with the status card, its tiles, the forecast, the closest fires and the last week", () => {
   const [overview] = buildDashboard(LAYOUT, "en").views;
   const [home, cottage] = overview.sections;
   assert.equal(home.cards[0].heading, "Home");
@@ -58,18 +59,24 @@ test("one section per zone, with the status card, its tiles and the closest fire
   assert.match(status.content, /state_attr\('sensor.cwfis_fire_threat', 'reason'\)/);
   assert.match(status.content, /state_attr\('sensor.cwfis_smoke_impact', 'summary'\)/);
   assert.match(status.content, new RegExp(TEXTS.en.allClear));
-  const closest = home.cards.at(-1);
-  assert.equal(closest.title, TEXTS.en.closest);
-  assert.deepEqual(closest.visibility, [{ condition: "numeric_state", entity: "sensor.cwfis_active_fires_nearby", above: 0 }]);
+  const own = cottage.cards.filter((card) => card.type === "custom:cwfis-card");
+  assert.deepEqual(own.map((card) => [card.show, card.zone]), [["smoke", "zone.cottage"], ["fires", "zone.cottage"]]);
+  assert.deepEqual(cottage.cards.at(-1).entities, ["sensor.cwfis_fire_threat_cottage", "sensor.cwfis_smoke_impact_cottage"]);
 });
 
 test("entities that don't exist leave no card behind", () => {
   const layout = { ...LAYOUT, zones: [{ name: "Home", zone: "zone.home", entities: {} }], national: {} };
-  const [overview, , canada] = buildDashboard(layout, "en").views;
-  assert.deepEqual(overview.sections[0].cards.map((card) => card.type), ["heading"]);
-  assert.ok(cards(canada).every((card) => card.type !== "tile" || card.entity));
-  // Sections left with only a heading aren't shown at all.
-  assert.ok(canada.sections.every((section) => section.cards.length > 1));
+  for (const view of buildDashboard(layout, "en").views) {
+    assert.ok(cards(view).every((card) => card && card.type !== "tile"), view.path);
+    // Sections left with only a heading aren't shown at all (the overview's note has no heading).
+    assert.ok((view.sections ?? []).every((section) => section.cards.length > 1 || section.cards[0].type === "markdown"));
+  }
+});
+
+test("the Canada view is never blank, even with every sensor disabled or hidden", () => {
+  const canada = buildDashboard({ ...LAYOUT, national: {} }, "en").views.at(-1);
+  const shown = cards(canada).filter((card) => card.type === "custom:cwfis-card").map((card) => card.list ?? card.show);
+  assert.deepEqual(shown, ["stages", "compare", "largest", "provinces"]);
 });
 
 test("the map shows the zones and the fires as icons, or only the zones", () => {
@@ -81,22 +88,41 @@ test("the map shows the zones and the fires as icons, or only the zones", () => 
 });
 
 test("distances follow Home Assistant's units", () => {
-  const km = buildDashboard(LAYOUT, "en").views[0].sections[0].cards.at(-1).content;
-  const miles = buildDashboard({ ...LAYOUT, miles: true }, "en").views[0].sections[0].cards.at(-1).content;
-  assert.match(km, /\* 1\) \| round\(0\) \| int }} km/);
-  assert.match(miles, /\* 0\.621\d*\) \| round\(0\) \| int }} mi/);
+  const own = (layout) => buildDashboard(layout, "en").views.flatMap(cards).filter((card) => card.show);
+  assert.ok(own(LAYOUT).every((card) => card.miles === false));
+  assert.ok(own({ ...LAYOUT, miles: true }).every((card) => card.miles === true));
 });
 
-test("the Canada view has the season, the trend, every province, maps and the alert log", () => {
+test("the Canada view has the season, the trend, every province and the maps; the smoke map is with the smoke", () => {
   const layout = {
     ...LAYOUT,
     provinces: [{ name: "Quebec", entities: { active: "sensor.a", area: "sensor.b" } }],
-    maps: ["image.cwfis_smoke_map"],
+    maps: { smoke: "image.cwfis_smoke_map", fire_danger: "image.cwfis_fire_danger_map" },
   };
-  const canada = buildDashboard(layout, "en").views[2];
-  const types = cards(canada).map((card) => card.type);
-  for (const type of ["statistics-graph", "markdown", "picture-entity", "logbook"]) assert.ok(types.includes(type), type);
+  const [, , , smoke, canada] = buildDashboard(layout, "en").views;
+  const pictures = (view) => cards(view).filter((card) => card.type === "picture-entity").map((card) => card.entity);
+  assert.deepEqual(pictures(smoke), ["image.cwfis_smoke_map"]);
+  assert.deepEqual(pictures(canada), ["image.cwfis_fire_danger_map"]);
+  assert.equal(cards(canada).filter((card) => card.type === "statistics-graph").length, 2);
   assert.ok(cards(canada).some((card) => card.entity === "sensor.a"));
+  // Without any maps picked, it says where to pick them.
+  assert.ok(cards(buildDashboard(LAYOUT, "en").views[4]).some((card) => card.content === TEXTS.en.noMaps));
+});
+
+test("the fires view lists each zone's fires, Canada's new and largest ones, and the alert log", () => {
+  const fires = cards(buildDashboard(LAYOUT, "en").views[2]);
+  const lists = fires.filter((card) => card.show === "fires").map((card) => card.zone ?? card.list);
+  assert.deepEqual(lists, ["zone.home", "zone.cottage", "new_today", "largest_active"]);
+  assert.deepEqual(fires.find((card) => card.type === "logbook").target, { entity_id: ["event.cwfis_fire_alert"] });
+});
+
+test("the smoke view adds your own sensor and the fires upwind when they're set", () => {
+  const upwind = "binary_sensor.cwfis_fire_upwind";
+  const layout = { ...LAYOUT, pm25: "sensor.outdoor", national: { ...LAYOUT.national, fire_upwind: upwind } };
+  const smoke = cards(buildDashboard(layout, "en").views[3]);
+  assert.ok(smoke.some((card) => card.type === "tile" && card.entity === "sensor.outdoor"));
+  assert.ok(smoke.some((card) => card.show === "fires" && card.entity === upwind));
+  assert.ok(!cards(buildDashboard(LAYOUT, "en").views[3]).some((card) => card.show === "fires"));
 });
 
 test("the language: the setting, else the user's, else English", () => {
@@ -116,8 +142,9 @@ test("French says it's AI-generated, and both languages have the same words", ()
   assert.doesNotMatch(JSON.stringify(buildDashboard(LAYOUT, "en").views[0]), /IA/);
 });
 
-test("before CWFIS is set up, it says what to do", () => {
-  const { views } = buildDashboard(null, "en");
-  assert.equal(views.length, 1);
-  assert.match(views[0].cards[0].content, /Devices & services/);
+test("while CWFIS isn't ready it has the same tabs, each saying so", () => {
+  // With fewer tabs, Home Assistant shows a blank page to anyone who had a later one open.
+  const paths = (layout) => buildDashboard(layout, "en").views.map((view) => [view.path, view.title, view.icon]);
+  assert.deepEqual(paths(null), paths(LAYOUT));
+  for (const view of buildDashboard(null, "en").views) assert.equal(view.cards[0].show, "waiting");
 });

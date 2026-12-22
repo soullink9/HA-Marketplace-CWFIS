@@ -10,13 +10,11 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CA_AQHI,
-    CONF_AQ_SCALE,
     CONF_DANGER_DISTANCE,
     CONF_PM25,
     CONF_PROVINCES,
     CONF_WARNING_DISTANCE,
     DANGER_LEVELS,
-    DEFAULT_AQ_SCALE,
     DEFAULT_DANGER_DISTANCE,
     DEFAULT_WARNING_DISTANCE,
     FIRE_THREAT,
@@ -25,7 +23,7 @@ from .const import (
 )
 from .coordinator import CwfisConfigEntry
 from .entity import CwfisEntity, WatchingEntity
-from .helpers import air_quality, fire_info, fire_threat, state_as_float
+from .helpers import air_quality, air_quality_scale, fire_info, fire_threat, state_as_float
 
 # Every entity reads the coordinator's data, so Home Assistant needn't limit how many update at once.
 PARALLEL_UPDATES = 0
@@ -75,9 +73,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [NationalSensor(entry, key) for key in NATIONAL]
     for code in entry.options.get(CONF_PROVINCES, []):
         entities += [ProvinceSensor(entry, key, code) for key in PROVINCE]
-    scale = entry.options.get(CONF_AQ_SCALE, DEFAULT_AQ_SCALE)
-    if scale == "auto":  # Canada's AQHI for a Home in Canada, the US AQI anywhere else
-        scale = "ca_aqhi" if hass.config.country == "CA" else "us_aqi"
+    scale = air_quality_scale(hass, entry.options)
     for zone in entry.runtime_data.data["zones"]:
         entities += [ZoneSensor(entry, key, zone) for key in PER_ZONE]
         entities += [SmokeImpact(entry, zone, scale), FireThreat(entry, zone)]

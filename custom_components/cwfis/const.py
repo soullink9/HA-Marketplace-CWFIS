@@ -72,7 +72,7 @@ LANGUAGES = [DEFAULT_LANGUAGE, "en", "fr"]
 UPWIND_SPREAD = 45  # a fire counts as "upwind" within ±45° of the direction the wind blows from
 GROWTH_FACTOR = 1.25  # "Fire grew" alert: size up 25 % ...
 GROWTH_MIN_HA = 10  # ... and by at least 10 ha since the last alert
-MAX_LISTED_FIRES = 20  # cap on fires listed in one entity's attributes (keeps the database small)
+MAX_LISTED_FIRES = 20  # cap on fires listed in one entity's attributes (keeps the database small) or dashboard table
 
 # The Fire alert entity saves what it last saw in .storage/, so a restart doesn't lose the growth baseline or the
 # changes made while Home Assistant was stopped. Bump the version when the saved layout changes.

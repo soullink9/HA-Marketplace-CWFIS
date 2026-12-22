@@ -2,68 +2,83 @@
  *
  * Settings → Dashboards → Add dashboard lists it under Community dashboards. Each time the dashboard is opened, this
  * asks the integration which zones, entities and maps there are (dashboard.py) and builds the views from Home
- * Assistant's own cards. Plain JavaScript: no framework, no build step, nothing downloaded.
+ * Assistant's own cards and one of ours (cwfis-card.js). Plain JavaScript: no framework, no build step, nothing
+ * downloaded.
  *
  * buildDashboard() is a pure function, tested by tests/frontend/cwfis-dashboard.test.mjs; the element at the end only
  * connects it to Home Assistant.
  */
 
 const STRATEGY = "cwfis";
-const LISTED_FIRES = 5; // rows in each zone's "closest fires" table
-const KM_PER_MILE = 1.609344;
+const LISTED_FIRES = 5; // rows in each zone's "closest fires" table on the overview
+const LARGEST_FIRES = 10; // rows in the "largest" tables
+const WEEK = 168; // hours
 
 // The dashboard's own words. Entity names and states come from Home Assistant. The French is AI-generated.
 export const TEXTS = {
   en: {
     overview: "Overview",
     map: "Map",
+    fires: "Fires",
+    smoke: "Smoke",
     season: "Canada",
     allClear: "No wildfire smoke or fire threat expected in the next 24 hours.",
-    closest: "Closest fires in the alert radius",
-    fire: "Fire",
-    distance: "Distance",
-    stage: "Stage",
-    size: "Size",
-    stages: {},
+    closest: "Closest fires",
+    inRadius: "In the alert radius",
+    week: "Last 7 days",
     today: "This season",
+    stages: "Active fires by stage",
+    compare: "Compared with last year",
     trend: "Trend",
     activeTrend: "Active fires",
     areaTrend: "Area burned",
+    nearbyTrend: "Last 90 days",
+    acrossCanada: "Across Canada",
+    newToday: "Reported today",
+    largestActive: "Largest active fires",
+    largest: "Largest fires this season",
     byProvince: "By province",
-    province: "Province",
-    active: "Active",
-    burned: "Burned (ha)",
     myProvinces: "My provinces",
+    forecast: "PM2.5 forecast, next 48 hours",
+    airNow: "Your air",
+    upwind: "Fires upwind of Home",
     maps: "Map pictures",
+    noMaps:
+      "To see the fire danger, smoke and hotspot maps here, pick them under **Settings → Devices & services → CWFIS → Configure → Maps and provinces**.",
     history: "Fire alerts",
-    notReady: "CWFIS isn't ready. Check that it's set up under **Settings → Devices & services**, then reload this page.",
     note: "A guide, not an official warning. Always follow your local authorities.",
     aiNote: "",
   },
   fr: {
     overview: "Aperçu",
     map: "Carte",
+    fires: "Incendies",
+    smoke: "Fumée",
     season: "Canada",
     allClear: "Aucune fumée ni menace d'incendie prévue au cours des 24 prochaines heures.",
-    closest: "Incendies les plus proches dans le rayon d'alerte",
-    fire: "Incendie",
-    distance: "Distance",
-    stage: "État",
-    size: "Superficie",
-    stages: { "Out of control": "Hors contrôle", "Being held": "Contenu", "Under control": "Maîtrisé" },
+    closest: "Incendies les plus proches",
+    inRadius: "Dans le rayon d'alerte",
+    week: "7 derniers jours",
     today: "Cette saison",
+    stages: "Incendies actifs par état",
+    compare: "Par rapport à l'an dernier",
     trend: "Tendance",
     activeTrend: "Incendies actifs",
     areaTrend: "Superficie brûlée",
+    nearbyTrend: "90 derniers jours",
+    acrossCanada: "Partout au Canada",
+    newToday: "Signalés aujourd'hui",
+    largestActive: "Plus grands incendies actifs",
+    largest: "Plus grands incendies de la saison",
     byProvince: "Par province",
-    province: "Province",
-    active: "Actifs",
-    burned: "Brûlé (ha)",
     myProvinces: "Mes provinces",
+    forecast: "Prévisions de PM2,5, 48 prochaines heures",
+    airNow: "Votre air",
+    upwind: "Incendies au vent de la maison",
     maps: "Images cartographiques",
+    noMaps:
+      "Pour voir ici les cartes du danger d'incendie, de la fumée et des points chauds, choisissez-les sous **Paramètres → Appareils et services → CWFIS → Configurer → Cartes et provinces**.",
     history: "Alertes d'incendie",
-    notReady:
-      "Le SCIFV n'est pas prêt. Vérifiez qu'il est configuré sous **Paramètres → Appareils et services**, puis rechargez cette page.",
     note: "Un guide, pas un avertissement officiel. Suivez toujours les consignes de vos autorités locales.",
     aiNote: "Traduction générée par IA : elle peut contenir des erreurs.",
   },
@@ -85,7 +100,28 @@ const tiles = (...cards) => cards.filter(Boolean);
 
 const heading = (text, icon) => ({ type: "heading", heading: text, icon });
 
-const section = (...cards) => ({ type: "grid", cards });
+const FULL = { columns: "full" };
+
+/** A section, or nothing when only its heading is left. */
+function section(cards, options = {}) {
+  const found = tiles(...cards);
+  return found.length > 1 ? { type: "grid", cards: found, ...options } : undefined;
+}
+
+const sections = (title, path, icon, list) => ({
+  title,
+  path,
+  icon,
+  type: "sections",
+  max_columns: 3,
+  sections: tiles(...list),
+});
+
+const history = (title, entities) =>
+  entities.length > 0 && { type: "history-graph", title, entities, hours_to_show: WEEK, grid_options: FULL };
+
+const picture = (entity) =>
+  entity && { type: "picture-entity", entity, show_state: false, grid_options: FULL };
 
 /** The alert boxes on top of a zone: why and what to do for each level that needs attention, or "all clear". */
 function statusCard(entities, text) {
@@ -100,136 +136,170 @@ function statusCard(entities, text) {
     .map((entity) => `state_attr('${entity}', 'severity') == 0`)
     .join(" and ");
   parts.push(`{% if ${calm} %}<ha-alert alert-type="success">${text.allClear}</ha-alert>{% endif %}`);
-  return { type: "markdown", text_only: true, content: parts.join("\n"), grid_options: { columns: "full" } };
+  return { type: "markdown", text_only: true, content: parts.join("\n"), grid_options: FULL };
 }
 
-/** A table of the closest fires, which hides itself while there are none. */
-function closestFires(nearby, text, miles) {
-  const factor = miles ? 1 / KM_PER_MILE : 1;
-  const content = `{% set stages = ${JSON.stringify(text.stages)} %}
-| ${text.fire} | ${text.distance} | ${text.stage} | ${text.size} |
-|:--|--:|:--|--:|
-{% for f in (state_attr('${nearby}', 'fires') or [])[:${LISTED_FIRES}] -%}
-| {{ f.fire.split('_', 1) | last | replace('_', ' ') }} | {{ (f.distance_km * ${factor}) | round(0) | int }} ${miles ? "mi" : "km"} {{ f.direction${text === TEXTS.fr ? " | replace('W', 'O')" : ""} }} | {{ stages.get(f.stage_of_control, f.stage_of_control) or '–' }} | {{ ('{:,.0f}' if f.size_ha >= 10 else '{:.1f}').format(f.size_ha)${text === TEXTS.fr ? " | replace(',', ' ') | replace('.', ',')" : ""} ~ ' ha' if f.size_ha is not none else '–' }} |
-{% endfor %}`;
-  return {
-    type: "markdown",
-    title: text.closest,
-    content,
-    grid_options: { columns: "full" },
-    visibility: [{ condition: "numeric_state", entity: nearby, above: 0 }],
-  };
-}
+/** Our own card (cwfis-card.js), in this dashboard's language and units. */
+const ownCards = (layout, language) => (show, options) => ({
+  type: "custom:cwfis-card",
+  show,
+  language,
+  miles: layout.miles,
+  grid_options: FULL,
+  ...options,
+});
 
-function zoneSection(zone, national, text, miles) {
+const zoneIcon = (zone) => (zone.zone === "zone.home" ? "mdi:home" : "mdi:map-marker");
+
+/** The overview's section for one zone. */
+function zoneSection(zone, national, text, card) {
   const e = zone.entities;
   const isHome = zone.zone === "zone.home";
-  return section(
-    heading(zone.name, isHome ? "mdi:home" : "mdi:map-marker"),
-    ...tiles(
-      statusCard(e, text),
-      tile(e.fire_threat, { color: "deep-orange" }),
-      tile(e.smoke_impact, { color: "blue-grey" }),
-      tile(e.nearest, { color: "red" }),
-      tile(e.nearby, { color: "red" }),
-      tile(e.hotspots, { color: "orange" }),
-      tile(e.perimeter, { color: "orange" }),
-      tile(e.danger, { color: "amber" }),
-      tile(e.prescribed, { color: "brown" }),
-      // These follow your own sensors, or the forecast, at Home only.
-      isHome && tile(national.smoke_forecast, { color: "blue-grey" }),
-      isHome && tile(national.fire_upwind),
-      isHome && tile(national.wildfire_smoke),
-      e.nearby && closestFires(e.nearby, text, miles),
-    ),
-  );
-}
-
-/** A table of every province's active fires and area burned, from the national sensors' attributes. */
-function provinceTable(active, area, text) {
-  return {
-    type: "markdown",
-    content: `{% set active = state_attr('${active}', 'by_province') or {} %}
-{% set area = state_attr('${area}', 'by_province_ha') or {} %}
-| ${text.province} | ${text.active} | ${text.burned} |
-|:--|--:|--:|
-{% for name in area | sort -%}
-| {{ name }} | {{ active.get(name, 0) }} | {{ '{:,}'.format(area[name])${text === TEXTS.fr ? " | replace(',', ' ')" : ""} }} |
-{% endfor %}`,
-    grid_options: { columns: "full" },
-  };
+  return section([
+    heading(zone.name, zoneIcon(zone)),
+    statusCard(e, text),
+    tile(e.fire_threat, { color: "deep-orange" }),
+    tile(e.smoke_impact, { color: "blue-grey" }),
+    tile(e.nearest, { color: "red" }),
+    tile(e.nearby, { color: "red" }),
+    tile(e.hotspots, { color: "orange" }),
+    tile(e.perimeter, { color: "orange" }),
+    tile(e.danger, { color: "amber" }),
+    tile(e.prescribed, { color: "brown" }),
+    // These follow your own sensors, or the forecast, at Home only.
+    isHome && tile(national.smoke_forecast, { color: "blue-grey" }),
+    isHome && tile(national.fire_upwind),
+    isHome && tile(national.wildfire_smoke),
+    card("smoke", { zone: zone.zone, title: text.forecast }),
+    card("fires", { zone: zone.zone, title: text.closest, limit: LISTED_FIRES }),
+    history(text.week, tiles(e.fire_threat, e.smoke_impact)),
+  ]);
 }
 
 function trend(entity, title) {
-  return {
-    type: "statistics-graph",
-    title,
-    entities: [entity],
-    stat_types: ["mean"],
-    period: "day",
-    days_to_show: 90,
-    chart_type: "line",
-    hide_legend: true,
-    grid_options: { columns: "full" },
-  };
+  return (
+    entity && {
+      type: "statistics-graph",
+      title,
+      entities: [entity],
+      stat_types: ["mean"],
+      period: "day",
+      days_to_show: 90,
+      chart_type: "line",
+      hide_legend: true,
+      grid_options: FULL,
+    }
+  );
 }
 
-function seasonView(layout, text) {
-  const n = layout.national;
-  const provinces = layout.provinces.flatMap((province) => [
-    tile(province.entities.active, { color: "red" }),
-    tile(province.entities.area, { color: "brown" }),
-  ]);
-  const sections = [
-    [
-      heading(text.today, "mdi:fire"),
-      tile(n.active, { color: "red" }),
-      tile(n.reported_today, { color: "orange" }),
-      tile(n.total, { color: "deep-orange" }),
-      tile(n.out, { color: "green" }),
-      tile(n.area, { color: "brown" }),
-      tile(n.fires_vs_last_year),
-      tile(n.area_vs_last_year),
-    ],
-    [heading(text.trend, "mdi:chart-line"), n.active && trend(n.active, text.activeTrend), n.area && trend(n.area, text.areaTrend)],
-    [heading(text.byProvince, "mdi:map-outline"), n.active && n.area && provinceTable(n.active, n.area, text)],
-    [heading(text.myProvinces, "mdi:star-outline"), ...provinces],
-    [
-      heading(text.maps, "mdi:map"),
-      ...layout.maps.map((entity) => ({
-        type: "picture-entity",
-        entity,
-        show_state: false,
-        grid_options: { columns: "full" },
-      })),
-    ],
-    [
+/** Every fire near each zone, then Canada's new and largest ones. */
+function firesView(layout, text, card) {
+  return sections(text.fires, "fires", "mdi:fire", [
+    ...layout.zones.map((zone) =>
+      section([
+        heading(zone.name, zoneIcon(zone)),
+        tile(zone.entities.nearby, { color: "red" }),
+        tile(zone.entities.nearest, { color: "red" }),
+        card("fires", { zone: zone.zone, title: text.inRadius }),
+        trend(zone.entities.nearby, text.nearbyTrend),
+      ]),
+    ),
+    section([
+      heading(text.acrossCanada, "mdi:leaf-maple"),
+      card("fires", { list: "new_today", title: text.newToday }),
+      card("fires", { list: "largest_active", title: text.largestActive, limit: LARGEST_FIRES }),
+    ]),
+    section([
       heading(text.history, "mdi:bell-alert"),
-      n.fire_alert && {
+      layout.national.fire_alert && {
         type: "logbook",
-        target: { entity_id: [n.fire_alert] },
-        hours_to_show: 168,
-        grid_options: { columns: "full", rows: 6 },
+        target: { entity_id: [layout.national.fire_alert] },
+        hours_to_show: WEEK,
+        grid_options: { ...FULL, rows: 6 },
       },
-    ],
-  ];
-  return {
-    title: text.season,
-    path: "canada",
-    icon: "mdi:leaf-maple",
-    type: "sections",
-    max_columns: 3,
-    // A section that ended up with only its heading isn't shown.
-    sections: sections.map((cards) => tiles(...cards)).filter((cards) => cards.length > 1).map((cards) => section(...cards)),
-  };
+    ]),
+  ]);
+}
+
+/** The forecast for each zone, then what your own sensors and the wind say. */
+function smokeView(layout, text, card) {
+  const n = layout.national;
+  return sections(text.smoke, "smoke", "mdi:smoke", [
+    ...layout.zones.map((zone) =>
+      section([
+        heading(zone.name, zoneIcon(zone)),
+        tile(zone.entities.smoke_impact, { color: "blue-grey", grid_options: FULL }),
+        card("smoke", { zone: zone.zone, title: text.forecast }),
+        history(text.week, tiles(zone.entities.smoke_impact)),
+      ]),
+    ),
+    section([
+      heading(text.airNow, "mdi:air-filter"),
+      tile(layout.pm25, { color: "blue-grey" }),
+      tile(n.smoke_forecast, { color: "blue-grey" }),
+      tile(n.wildfire_smoke),
+      tile(n.fire_upwind),
+      n.fire_upwind && card("fires", { entity: n.fire_upwind, title: text.upwind, limit: LARGEST_FIRES }),
+      history(text.week, tiles(layout.pm25)),
+    ]),
+    section([heading(text.maps, "mdi:map"), picture(layout.maps.smoke)]),
+  ]);
+}
+
+/** Canada's season. Most of it comes with our own card's data, so it's never empty, whichever sensors are enabled. */
+function seasonView(layout, text, card) {
+  const n = layout.national;
+  const pictures = Object.entries(layout.maps).filter(([key]) => key !== "smoke");
+  return sections(text.season, "canada", "mdi:leaf-maple", [
+    section([
+      heading(text.today, "mdi:fire"),
+      card("stages", { title: text.stages }),
+      tile(n.reported_today, { color: "orange" }),
+      tile(n.out, { color: "green" }),
+      tile(n.total, { color: "deep-orange" }),
+      tile(n.area, { color: "brown" }),
+      card("compare", { title: text.compare }),
+    ]),
+    section([heading(text.trend, "mdi:chart-line"), trend(n.active, text.activeTrend), trend(n.area, text.areaTrend)]),
+    section([
+      heading(text.largest, "mdi:podium"),
+      card("fires", { list: "largest", limit: LARGEST_FIRES }),
+    ]),
+    section([
+      heading(text.maps, "mdi:map"),
+      ...pictures.map(([, entity]) => picture(entity)),
+      Object.keys(layout.maps).length === 0 && { type: "markdown", text_only: true, content: text.noMaps, grid_options: FULL },
+    ]),
+    // After the narrow ones, so it leaves no gap whether the page has two columns or three.
+    section([heading(text.byProvince, "mdi:map-outline"), card("provinces")], { column_span: 2 }),
+    section([
+      heading(text.myProvinces, "mdi:star-outline"),
+      ...layout.provinces.flatMap((province) => [
+        tile(province.entities.active, { color: "red" }),
+        tile(province.entities.area, { color: "brown" }),
+      ]),
+    ]),
+  ]);
 }
 
 /** The whole dashboard, from the integration's layout (null while it isn't ready) and the user's language. */
 export function buildDashboard(layout, userLanguage) {
-  const text = TEXTS[pickLanguage(layout?.language, userLanguage)];
+  const language = pickLanguage(layout?.language, userLanguage);
+  const text = TEXTS[language];
   if (!layout) {
-    return { views: [{ title: "CWFIS", cards: [{ type: "markdown", content: text.notReady }] }] };
+    // The same tabs as always: with fewer, Home Assistant shows a blank page to anyone who had a later one open. The
+    // card reloads the page once CWFIS is ready.
+    const tabs = [
+      [text.overview, "overview", "mdi:shield-home"],
+      [text.map, "map", "mdi:map"],
+      [text.fires, "fires", "mdi:fire"],
+      [text.smoke, "smoke", "mdi:smoke"],
+      [text.season, "canada", "mdi:leaf-maple"],
+    ];
+    const cards = [{ type: "custom:cwfis-card", show: "waiting", language }];
+    return { views: tabs.map(([title, path, icon]) => ({ title, path, icon, cards })) };
   }
+  const card = ownCards(layout, language);
   const note = [text.note, text.aiNote].filter(Boolean).join(" ");
   const map = {
     type: "map",
@@ -239,19 +309,14 @@ export function buildDashboard(layout, userLanguage) {
   };
   return {
     views: [
-      {
-        title: text.overview,
-        path: "overview",
-        icon: "mdi:shield-home",
-        type: "sections",
-        max_columns: 3,
-        sections: [
-          ...layout.zones.map((zone) => zoneSection(zone, layout.national, text, layout.miles)),
-          { type: "grid", column_span: 3, cards: [{ type: "markdown", text_only: true, content: `<small>${note}</small>` }] },
-        ],
-      },
+      sections(text.overview, "overview", "mdi:shield-home", [
+        ...layout.zones.map((zone) => zoneSection(zone, layout.national, text, card)),
+        { type: "grid", column_span: 3, cards: [{ type: "markdown", text_only: true, content: `<small>${note}</small>` }] },
+      ]),
       { title: text.map, path: "map", icon: "mdi:map", type: "panel", cards: [map] },
-      seasonView(layout, text),
+      firesView(layout, text, card),
+      smokeView(layout, text, card),
+      seasonView(layout, text, card),
     ],
   };
 }
@@ -274,7 +339,7 @@ if (typeof window !== "undefined" && !customElements.get(`ll-strategy-dashboard-
     type: STRATEGY,
     strategyType: "dashboard",
     name: "CWFIS",
-    description: "Wildfires and smoke near you, a map of every active fire, and Canada's season.",
+    description: "Wildfires and smoke near you, a map and lists of active fires, the smoke forecast, and Canada's season.",
     documentationURL:
       "https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/docs/Dashboards-and-Automations.md",
   });

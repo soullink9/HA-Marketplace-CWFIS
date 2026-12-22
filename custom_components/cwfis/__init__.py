@@ -21,7 +21,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import ALERT_STORAGE_KEY, ALERT_STORAGE_VERSION, DOMAIN
 from .coordinator import CwfisConfigEntry, CwfisCoordinator, repair_issue_ids
-from .dashboard import async_setup_dashboard
+from .dashboard import async_setup_dashboard, follow_updates
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -40,6 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CwfisConfigEntry) -> boo
     await coordinator.async_config_entry_first_refresh()  # raises ConfigEntryNotReady -> HA retries later
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    follow_updates(hass, entry)  # after the platforms, so the dashboard finds their entities
     # Look for watch zones and sensors that have gone missing once everything else has started (and after every
     # update from then on): before that, other integrations' entities may simply not exist yet.
 

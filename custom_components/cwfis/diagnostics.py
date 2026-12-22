@@ -28,6 +28,7 @@ TO_REDACT = {
     "nearest_hotspot_km",
     "perimeter",
     "perimeter_km",
+    "hours",  # an hourly forecast can be matched to its place on Open-Meteo's grid
 }
 
 

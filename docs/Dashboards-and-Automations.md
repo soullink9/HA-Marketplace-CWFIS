@@ -1,20 +1,24 @@
 # Dashboards and Automations
 
-Everything here uses Home Assistant's built-in cards and the automation editor. No custom cards or helpers are needed.
+The CWFIS dashboard comes ready-made. Everything after it uses Home Assistant's built-in cards and the automation editor; no custom cards or helpers are needed.
 
 ## The CWFIS dashboard
 
 Go to **Settings → Dashboards → Add dashboard**, and pick **CWFIS** under **Community dashboards**. If it isn't listed, refresh the page (Ctrl+Shift+R) once after installing or updating CWFIS.
 
-It has three views:
+It has five views:
 
-- **Overview**: a section for Home and each watch zone. On top, a coloured box for each level that needs attention: the reason, when smoke will be at its worst, and what to do. Below it, every number for that zone and a table of the closest fires inside the alert radius. When nothing needs attention it says so.
+- **Overview**: a section for Home and each watch zone. On top, a coloured box for each level that needs attention: the reason, when smoke will be at its worst, and what to do. Below it, every number for that zone, the smoke forecast for the next 48 hours, the closest fires inside the alert radius, and how its levels changed over the last 7 days. When nothing needs attention it says so.
 - **Map**: your zones and a fire icon for every active fire (as the **Fires on map** setting says).
-- **Canada**: this season's numbers, the trend of active fires and area burned, every province, your province sensors, the map pictures you picked and the Fire alert log.
+- **Fires**: for each zone, the closest fires inside the alert radius (up to 20) and how many there were over the last 90 days; across Canada, the fires reported today and the largest active ones; and the Fire alert log. Each fire shows its stage of control, distance, size and the date of its last report. Select one to open its map marker.
+- **Smoke**: for each zone, the PM2.5 forecast hour by hour for the next 48 hours, coloured by air quality level. Point at an hour (or tap it) for its number, or open **Show as a table**. With a PM2.5 or wind sensor set under [Settings](Settings.md), also your own readings and the fires upwind of Home. The smoke map is here if you picked it.
+- **Canada**: active fires by stage of control, this season against the same date last year, the trend of active fires and area burned, the ten largest fires of the season, every province, your province sensors and the map pictures you picked.
+
+![The Smoke view, with a made-up forecast](images/dashboard-smoke.png)
 
 ![The Canada view in the dark theme, with made-up numbers](images/dashboard-canada.png)
 
-You don't need to edit it: it's built afresh each time it's opened, so new zones, provinces and maps appear by themselves, and disabled or hidden entities are left out. To change it, open it, choose **⋮ → Edit dashboard → Take control**, which turns it into an ordinary dashboard you can change card by card (it then no longer follows your settings).
+You don't need to edit it: it's built afresh each time it's opened, so new zones, provinces and maps appear by themselves, and disabled or hidden entities are left out. The lists, the smoke forecast and most of the Canada view don't come from entities, so they show whichever ones are enabled, and update every 30 minutes with the rest of CWFIS. To change it, open it, choose **⋮ → Edit dashboard → Take control**, which turns it into an ordinary dashboard you can change card by card (it then no longer follows your settings, or changes when CWFIS is updated).
 
 Its words follow the **Language of advice and alerts** setting, or your own language in your profile when that's automatic. The French text is AI-generated and may contain errors.
 

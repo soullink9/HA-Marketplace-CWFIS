@@ -20,7 +20,7 @@ tests/
 ├── test_init.py, test_config_flow.py, test_coordinator.py, test_diagnostics.py, test_helpers.py
 ├── test_repairs.py             repairs for watch zones and sensors that no longer exist
 ├── test_texts.py, test_dashboard.py, test_blueprints.py   wording, the dashboard's layout, the blueprints run as automations
-├── frontend/cwfis-dashboard.test.mjs   the dashboard's JavaScript (node --test)
+├── frontend/*.test.mjs         the dashboard's JavaScript (node --test)
 ├── test_repository.py          translations, the blueprints, versions, links and the quality scale
 └── test_release.py             the release scripts and workflows, publishing against a fake Gitea
 custom_components/cwfis/
@@ -38,8 +38,9 @@ custom_components/cwfis/
 ├── geo_location.py             map markers
 ├── image.py                    map images
 ├── texts.py                    the sentences CWFIS writes itself (advice, reasons, summaries), in English and French
-├── dashboard.py                the CWFIS dashboard: serves its script and answers its cwfis/dashboard question
+├── dashboard.py                the CWFIS dashboard: serves its scripts, and sends them its layout and data
 ├── frontend/cwfis-dashboard.js the CWFIS dashboard itself (a dashboard strategy, plain JavaScript)
+├── frontend/cwfis-card.js      the dashboard's own card: fire tables, the smoke chart, Canada's numbers
 ├── config_flow.py              setup (after checking CWFIS can be reached) and the Configure form, in sections
 ├── diagnostics.py              the diagnostics download, every location detail redacted
 ├── translations/en.json, fr.json  entity names, form text, event types, error messages and repairs (French: AI-generated)
@@ -66,7 +67,8 @@ Adding the integration first runs `async_check_service()`: one request for a sin
 |---|---|
 | `zones` | `{zone id: {...}}` for `home` and each watch zone: `name`, `all` (fires with distance and bearing, nearest first), `nearby`, `nearest`, `hotspots`, `perimeter`, `danger`, `prescribed` |
 | `fires` | `{fire id: fire}`, measured from Home. Used by map markers and the "fire out" check. |
-| `provinces` | `{agency code: {"active": n, "area": ha}}` |
+| `provinces` | `{agency code: {...}}` with `active`, `out_of_control`, `reported_today` (None: unknown), `total` and `area` (ha) |
+| `new_today`, `largest`, `last_year` | For the dashboard: fires first reported today (None: unknown), the season's largest, and last year's totals (None: unknown) |
 | `reported_today`, `active`, `out`, `total`, `area`, `fires_vs_last_year`, `area_vs_last_year`, `smoke_forecast` | National sensor values |
 | `<key>_attrs` | Attributes for the national sensor with that key, picked up automatically |
 | `smoke_pool` | Fires within the smoke radius of Home, used by the binary sensors |
@@ -93,11 +95,13 @@ Each zone's Prescribed burns sensor starts disabled on a new install (`DISABLED_
 
 Home Assistant translates entity names, states and form text from `translations/<language>.json`. A whole sentence in an attribute (`advice`, `reason`, `summary`) can't be translated that way, so `texts.py` keeps those in English and French. `coordinator.wording` gives the `Wording` for the moment it's asked: the language (the **Language of advice and alerts** setting, or Home Assistant's), miles or kilometres from Home Assistant's unit system, and a 12- or 24-hour clock from its country. State values never change with the language, so automations keep working.
 
-To add a language: copy `translations/en.json` to `<language>.json`, add the language's block to `TEXTS` in `texts.py` and to `TEXTS` in `frontend/cwfis-dashboard.js`, and add it to `LANGUAGES` in `const.py` and to `selector.language` in every translation. The tests check every language has every string with the same placeholders.
+To add a language: copy `translations/en.json` to `<language>.json`, add the language's block to `TEXTS` in `texts.py` and to `TEXTS` in `frontend/cwfis-dashboard.js` and `frontend/cwfis-card.js`, and add it to `LANGUAGES` in `const.py` and to `selector.language` in every translation. The tests check every language has every string with the same placeholders.
 
 ## The dashboard
 
-`async_setup()` in `__init__.py` calls `dashboard.async_setup_dashboard()`: it serves `frontend/` at `/cwfis_frontend`, has every page load `cwfis-dashboard.js?v=<version>` (`frontend.add_extra_js_url`), and registers the read-only `cwfis/dashboard` websocket command. The script registers the `custom:cwfis` dashboard strategy and lists it under **Community dashboards** (`window.customStrategies`). Each time the dashboard opens it asks `cwfis/dashboard` for the zones, provinces, maps and the entity IDs of everything enabled (looked up by unique ID, so renamed entities are found), and `buildDashboard()` turns that into views made of Home Assistant's own cards. `buildDashboard()` is a pure function so `node --test` can check it without a browser.
+`async_setup()` in `__init__.py` calls `dashboard.async_setup_dashboard()`: it serves `frontend/` at `/cwfis_frontend`, has every page load `cwfis-dashboard.js?v=<version>` and `cwfis-card.js?v=<version>` (`frontend.add_extra_js_url`), and registers two read-only websocket commands. The script registers the `custom:cwfis` dashboard strategy and lists it under **Community dashboards** (`window.customStrategies`). Each time the dashboard opens it asks `cwfis/dashboard` for the zones, provinces, maps and the entity IDs of everything enabled (looked up by unique ID, so renamed entities are found), and `buildDashboard()` turns that into views. `buildDashboard()` is a pure function so `node --test` can check it without a browser.
+
+Most cards are Home Assistant's own. `cwfis-card.js` draws the rest: fire tables, the smoke chart and Canada's numbers. Every card on the page shares one `cwfis/dashboard/data` subscription, which sends `dashboard_data()` at once, after every update (`follow_updates()`) and null when the entry unloads. That data doesn't depend on which entities are enabled, so build anything that must always show from it, and it keeps long lists out of entity attributes, which Home Assistant saves to its database. While the layout is null, every view holds a `waiting` card, which reloads the page once there's data; the views keep their paths, because Home Assistant shows a blank page for a view that's gone.
 
 The frontend is an `after_dependency`, not a dependency: every Home Assistant with a user interface has it, and the tests (whose requirements don't include the frontend's package) still set the integration up.
 

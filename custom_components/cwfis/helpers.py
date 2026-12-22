@@ -1,6 +1,6 @@
 """Small helper functions with no Home Assistant state, easy to test on their own."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from math import atan2, ceil, cos, degrees, floor, isfinite, radians, sin
 from typing import Any
 
@@ -10,6 +10,8 @@ from homeassistant.util.location import distance
 
 from .const import (
     CA_AQHI,
+    CONF_AQ_SCALE,
+    DEFAULT_AQ_SCALE,
     FIRE_YEARS,
     LOCATION_DECIMALS,
     MAX_FIRE_SIZE_HA,
@@ -199,6 +201,17 @@ def fire_info(fire: Fire) -> dict[str, Any]:
         "direction": compass(fire["bearing"]),
         "status_date": fire.get("status_date"),
     }
+
+
+def air_quality_scale(hass: HomeAssistant, options: Mapping[str, Any]) -> str:
+    """The air quality scale to use, "us_aqi" or "ca_aqhi": the one picked, or by country when it's automatic.
+
+    Automatic is Canada's AQHI for a Home in Canada, and the US AQI anywhere else.
+    """
+    scale: str = options.get(CONF_AQ_SCALE, DEFAULT_AQ_SCALE)
+    if scale == "auto":
+        return "ca_aqhi" if hass.config.country == "CA" else "us_aqi"
+    return scale
 
 
 def air_quality(pm25: float, scale: str) -> dict[str, Any]:

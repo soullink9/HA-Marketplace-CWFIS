@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026.12.22
+
+A much fuller CWFIS dashboard, and the Canada tab is no longer blank.
+
+- **The Canada tab always has something to show.** It was built only from the Canada-wide sensors (Active fires, Area
+  burned and so on), so with those disabled or hidden it was completely blank. It now gets its numbers from the
+  integration itself, whichever sensors are on. Opening any tab while CWFIS was restarting could also leave a blank
+  page: every tab now says CWFIS isn't ready, and fills in by itself once it is.
+- **Fires tab.** Up to 20 fires inside each zone's alert radius, fires reported today across Canada, the largest
+  active ones, the Fire alert log, and how many fires were nearby over the last 90 days. Select a fire to open its map
+  marker.
+- **Smoke tab.** An hour-by-hour PM2.5 forecast for the next 48 hours for each zone, coloured by air quality level. With
+  your own sensors set, also your PM2.5 readings over the last week and the fires upwind of Home.
+- **A fuller Canada tab.** Active fires by stage of control, this season against the same date last year, the ten largest
+  fires of the season, and for each province the active and out-of-control fires, today's new ones, the season's total and
+  the area burned.
+- **A fuller Overview.** Each zone adds the 48-hour smoke forecast and how its threat and smoke levels changed over the
+  last 7 days.
+- The Fire alert log moved from the Canada tab to the Fires tab, and the smoke map picture to the Smoke tab.
+- A wind or PM2.5 sensor you've cleared from the settings no longer leaves an unavailable tile on the dashboard.
+
+If the new tabs don't show after updating, refresh the page once (Ctrl+Shift+R). A dashboard you took control of is
+yours and doesn't change; add CWFIS again under **Settings → Dashboards** to get the new one.
+
+### Repository
+
+- New `frontend/cwfis-card.js`, the dashboard's own card for what Home Assistant's cards can't show (plain JavaScript, no
+  build step, nothing downloaded), and the read-only `cwfis/dashboard/data` websocket subscription that feeds it.
+  Nothing new is requested from CWFIS or Open-Meteo, and nothing is added to entity attributes or the database.
+- The coordinator keeps the hourly forecast, today's new fires, the season's largest and more numbers per province. The
+  hourly forecast is redacted in the diagnostics download.
+- Tried in a running Home Assistant 2026.12.3 with made-up fires, in and out of fire season, in English and French, on
+  desktop and phone sizes, with CWFIS down, and with the sensors hidden.
+
 ## 2026.12.21.2
 
 Fixes a failed check on GitHub. Nothing changes in how CWFIS works.

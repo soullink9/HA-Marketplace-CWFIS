@@ -40,7 +40,10 @@ It means a fire is inside *your* alert radius. Check the `alert_radius_km` and `
 A large smoke radius almost always contains a fire somewhere to the west or northwest. Reduce the smoke radius, or rely on **Wildfire smoke**, which also needs your PM2.5 sensor to read high.
 
 **CWFIS isn't listed under Add dashboard, or the dashboard says CWFIS isn't ready.**
-Refresh the page (Ctrl+Shift+R) once after installing or updating, so the browser loads the dashboard's script. "Isn't ready" means the integration isn't set up yet or can't reach CWFIS right now; it fills in once it can.
+Refresh the page (Ctrl+Shift+R) once after installing or updating, so the browser loads the dashboard's scripts. "Isn't ready" means the integration isn't set up yet or can't reach CWFIS right now; the page fills in by itself once it can.
+
+**A dashboard tab is blank, or the Fires and Smoke tabs are missing.**
+Update CWFIS to 2026.12.22 or later, then refresh the page (Ctrl+Shift+R). If you took control of the dashboard it no longer changes with updates; add CWFIS again under **Settings → Dashboards**.
 
 **The French looks wrong.**
 The French translation is AI-generated and may contain errors. Corrections are welcome as an issue or pull request on GitHub.

@@ -58,6 +58,7 @@ from .const import (
     LOCATION_ROUNDING_KM,
     MAX_CHECK_BYTES,
     MAX_FORECAST_BYTES,
+    MAX_LISTED_FIRES,
     MAX_PARALLEL_REQUESTS,
     MAX_PERIMETER_VERTICES,
     MAX_PM25,
@@ -370,14 +371,12 @@ class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
 
         total = len(season)
         area = round(sum(fire_size(fire) for fire in season))
-        provinces = self._by_province(fires, season, burning)
         active_by_stage = {}
         for code, name in STAGES.items():
             in_stage = [fire for fire in burning if fire.get("stage_of_control_status") == code]
             active_by_stage[name.lower().replace(" ", "_")] = len(in_stage)
-        reported_today = None
-        if known is not None:
-            reported_today = len([fire for fire in season if fire["national_fire_id"] not in known])
+        new_today = None if known is None else [fire for fire in season if fire["national_fire_id"] not in known]
+        provinces = self._by_province(fires, season, burning, new_today)
         out = [fire for fire in season if fire.get("stage_of_control_status") == "EX"]  # "EX" is extinguished
 
         smoke_peak = smoke["max_24h"] if smoke else None
@@ -389,7 +388,11 @@ class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
             "zones": by_zone,
             "fires": {fire["national_fire_id"]: fire for fire in home_fires},  # map markers, measured from Home
             "provinces": provinces,
-            "reported_today": reported_today,
+            # For the dashboard's lists: fires first reported today (None: unknown), and the season's largest.
+            "new_today": new_today,
+            "largest": sorted(season, key=fire_size, reverse=True)[:MAX_LISTED_FIRES],
+            "last_year": last_year,
+            "reported_today": None if new_today is None else len(new_today),
             "active": len(burning),
             "active_attrs": {
                 **active_by_stage,
@@ -410,16 +413,29 @@ class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
         }
 
     @staticmethod
-    def _by_province(fires: list[Fire], season: list[Fire], burning: list[Fire]) -> dict[str, dict[str, int]]:
-        """Active fires and this season's area burned (ha) for each reporting agency, in code order."""
-        provinces = {}
-        for code in sorted({fire["agency_code"] for fire in fires}):
-            area = sum(fire_size(fire) for fire in season if fire["agency_code"] == code)
-            provinces[code] = {
-                "active": len([fire for fire in burning if fire["agency_code"] == code]),
-                "area": round(area),
+    def _by_province(
+        fires: list[Fire], season: list[Fire], burning: list[Fire], new_today: list[Fire] | None
+    ) -> dict[str, dict[str, Any]]:
+        """Each reporting agency's numbers, in code order.
+
+        Active and out-of-control fires, this season's fires and area burned (ha), and the fires reported today (None
+        when that's unknown).
+        """
+
+        def count(some_fires: list[Fire], code: str) -> int:
+            return len([fire for fire in some_fires if fire["agency_code"] == code])
+
+        uncontrolled = [fire for fire in burning if fire.get("stage_of_control_status") == "OC"]
+        return {
+            code: {
+                "active": count(burning, code),
+                "out_of_control": count(uncontrolled, code),
+                "reported_today": None if new_today is None else count(new_today, code),
+                "total": count(season, code),
+                "area": round(sum(fire_size(fire) for fire in season if fire["agency_code"] == code)),
             }
-        return provinces
+            for code in sorted({fire["agency_code"] for fire in fires})
+        }
 
     @callback
     def check_settings(self) -> None:
@@ -595,5 +611,11 @@ class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
             "peak_time_24h": dt_util.as_local(t24).isoformat(),
             "max_48h": round(v48, 1),
             "peak_time_48h": dt_util.as_local(t48).isoformat(),
+            # Hour by hour from the current one, for the dashboard's chart (too long for an attribute).
+            "hours": [
+                (when.isoformat(), round(pm25, 1))
+                for when, pm25 in series
+                if now - timedelta(hours=1) < when <= now + timedelta(hours=48)
+            ],
             "source": "Open-Meteo / ECMWF CAMS",
         }
