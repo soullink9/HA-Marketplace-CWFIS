@@ -39,6 +39,12 @@ It means a fire is inside *your* alert radius. Check the `alert_radius_km` and `
 **Fire upwind is on a lot.**
 A large smoke radius almost always contains a fire somewhere to the west or northwest. Reduce the smoke radius, or rely on **Wildfire smoke**, which also needs your PM2.5 sensor to read high.
 
+**CWFIS isn't listed under Add dashboard, or the dashboard says CWFIS isn't ready.**
+Refresh the page (Ctrl+Shift+R) once after installing or updating, so the browser loads the dashboard's script. "Isn't ready" means the integration isn't set up yet or can't reach CWFIS right now; it fills in once it can.
+
+**The French looks wrong.**
+The French translation is AI-generated and may contain errors. Corrections are welcome as an issue or pull request on GitHub.
+
 **The icon doesn't show.**
 After updating, hard-refresh the browser (Ctrl+Shift+R), because browsers cache integration icons.
 

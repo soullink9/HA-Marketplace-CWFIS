@@ -444,3 +444,8 @@ def test_every_script_is_executable_and_strict():
         lines = script.read_text().splitlines()
         assert lines[0] == "#!/usr/bin/env bash", script.name
         assert "set -euo pipefail" in lines, script.name
+
+
+def test_the_checks_run_the_dashboards_tests_and_install_node_where_its_missing():
+    assert "node --test tests/frontend/*.test.mjs" in (ROOT / "scripts" / "check.sh").read_text()
+    assert "apt-get install -y -qq --no-install-recommends nodejs" in (ROOT / "scripts" / "install.sh").read_text()

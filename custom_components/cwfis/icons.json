@@ -109,8 +109,14 @@
         "default": "mdi:weather-hazy",
         "state": {
           "good": "mdi:leaf",
-          "low_risk": "mdi:leaf",
+          "moderate": "mdi:weather-hazy",
+          "unhealthy_sensitive": "mdi:smoke",
+          "unhealthy": "mdi:smoke",
+          "very_unhealthy": "mdi:face-mask",
           "hazardous": "mdi:biohazard",
+          "low_risk": "mdi:leaf",
+          "moderate_risk": "mdi:weather-hazy",
+          "high_risk": "mdi:smoke",
           "very_high_risk": "mdi:biohazard"
         }
       },
@@ -118,6 +124,8 @@
         "default": "mdi:fire-alert",
         "state": {
           "none": "mdi:shield-check",
+          "watch": "mdi:eye",
+          "warning": "mdi:alert",
           "danger": "mdi:fire-alert"
         }
       },
@@ -125,8 +133,14 @@
         "default": "mdi:weather-hazy",
         "state": {
           "good": "mdi:leaf",
-          "low_risk": "mdi:leaf",
+          "moderate": "mdi:weather-hazy",
+          "unhealthy_sensitive": "mdi:smoke",
+          "unhealthy": "mdi:smoke",
+          "very_unhealthy": "mdi:face-mask",
           "hazardous": "mdi:biohazard",
+          "low_risk": "mdi:leaf",
+          "moderate_risk": "mdi:weather-hazy",
+          "high_risk": "mdi:smoke",
           "very_high_risk": "mdi:biohazard"
         }
       },
@@ -134,6 +148,8 @@
         "default": "mdi:fire-alert",
         "state": {
           "none": "mdi:shield-check",
+          "watch": "mdi:eye",
+          "warning": "mdi:alert",
           "danger": "mdi:fire-alert"
         }
       }

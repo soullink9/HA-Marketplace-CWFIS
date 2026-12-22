@@ -1,6 +1,8 @@
 # Settings
 
-Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure**. When you save, the integration reloads straight away, so new zones, provinces and maps appear immediately.
+Open **Settings → Devices & services → Canadian Wildland Fire Information System → Configure**. The form has three sections, **Alerts**, **Smoke** and **Maps and provinces** (open the other two with their arrows), and the language below them. Every distance on it is in kilometres, even if Home Assistant shows miles. When you save, the integration reloads straight away, so new zones, provinces and maps appear immediately.
+
+![The Configure form, with the Alerts section open](images/settings.png)
 
 | Option | Default | What it does |
 |---|---|---|
@@ -16,6 +18,7 @@ Open **Settings → Devices & services → Canadian Wildland Fire Information Sy
 | Province sensors | none | Adds **Active fires** and **Area burned** sensors for each agency you pick: provinces, territories and Parks Canada. |
 | Fires on map | All active fires | Which fires get a map marker: all of them, only those inside an alert radius, or none. |
 | Map images | none | Canada-wide map pictures to add as image entities. See [Entities](Entities.md#map-images). |
+| Language of advice and alerts | Automatic | The language of the sentences CWFIS writes itself (advice, reasons, alert summaries) and of the [CWFIS dashboard](Dashboards-and-Automations.md#the-cwfis-dashboard): English or French. Automatic follows Home Assistant's language. Entity names and states always follow Home Assistant's own language (**Settings → System → General**). The French translation is AI-generated and may contain errors. |
 
 ## Choosing your radii
 

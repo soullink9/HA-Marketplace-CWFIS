@@ -6,6 +6,7 @@ and Open-Meteo servers at the HTTP layer, so they need no network. From the repo
 ```sh
 python -m pip install -r requirements_test.txt
 python -m pytest
+node --test tests/frontend/*.test.mjs
 ```
 
 `scripts/check.sh` runs them along with ruff, the type check and the zip build, as CI does. Home is a random spot on every run; the
@@ -26,5 +27,9 @@ seed is in pytest's header, and `CWFIS_TEST_SEED=<seed> python -m pytest` replay
 | `test_image.py` | Map images: only a real PNG within the size limit is shown; GeoServer's error text is logged short and plain |
 | `test_diagnostics.py` | The diagnostics download, and that no location survives in it |
 | `test_helpers.py` | The value checks, air quality levels, error text and location rounding |
+| `test_texts.py` | The sentences CWFIS writes: both languages complete, miles or kilometres, the local clock, reasons and alert summaries on the real sensors |
+| `test_dashboard.py` | The `cwfis/dashboard` answer (zones, entities by unique ID, hidden and disabled ones left out) and the script being served |
+| `test_blueprints.py` | Both blueprints run as real automations: what they notify about, the message, and the page a tap opens |
+| `frontend/cwfis-dashboard.test.mjs` | The dashboard's views and cards from a layout, the language, and leaving out what doesn't exist (`node --test tests/frontend/*.test.mjs`) |
 | `test_repository.py` | No URLs in translations, Configure labels, the blueprint, the minimum Home Assistant everywhere it's named, README and docs links, the manifest, every quality scale rule met, strict typing on |
 | `test_release.py` | The release scripts (date versions, notes, the zip, publishing to a fake Gitea, planning GitHub's releases) and the workflows (no telemetry, bash, no actions on Gitea, pinned actions) |

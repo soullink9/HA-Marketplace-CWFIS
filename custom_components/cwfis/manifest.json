@@ -9,6 +9,13 @@
     "@soullink9"
   ],
   "config_flow": true,
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
+  "dependencies": [
+    "websocket_api"
+  ],
   "documentation": "https://github.com/soullink9/HA-Marketplace-CWFIS",
   "integration_type": "service",
   "iot_class": "cloud_polling",
@@ -16,5 +23,5 @@
   "quality_scale": "platinum",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2026.12.13"
+  "version": "2026.12.21"
 }

@@ -18,18 +18,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import CONF_MAP_FIRES, DEFAULT_MAP_FIRES, DOMAIN
 from .coordinator import CwfisConfigEntry, CwfisCoordinator
 from .helpers import Fire, fire_info
+from .texts import fire_label
 
 # Every marker reads the coordinator's data, so Home Assistant needn't limit how many update at once.
 PARALLEL_UPDATES = 0
-
-
-def marker_label(fire_id: str) -> str:
-    """'2026_BC_2026_K71668' -> 'BC K71668'.
-
-    The marker's name is "CWFIS <label>" (translations/en.json), which gives entity_id geo_location.cwfis_bc_k71668.
-    """
-    year, _, rest = fire_id.partition("_")
-    return (rest.replace(f"_{year}_", "_") if rest else year).replace("_", " ")
 
 
 async def async_setup_entry(
@@ -106,7 +98,7 @@ class FireMarker(CoordinatorEntity[CwfisCoordinator], GeolocationEvent):
         super().__init__(entry.runtime_data)
         self.fire_id = fire_id
         self._attr_unique_id = marker_unique_id(entry, fire_id)
-        self._attr_translation_placeholders = {"fire": marker_label(fire_id)}
+        self._attr_translation_placeholders = {"fire": fire_label(fire_id)}  # geo_location.cwfis_bc_k71668
         self._fire: Fire = self.coordinator.data["fires"][fire_id]
 
     @callback

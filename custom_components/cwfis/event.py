@@ -156,8 +156,9 @@ class FireAlert(CwfisEntity, EventEntity):
         return snapshot
 
     def _alert(self, event_type: str, zone: str, fire: Fire, **extra: Any) -> None:
-        """Fire one event with the fire's details and the zone it's near."""
-        self._trigger_event(event_type, {"zone": zone, **fire_info(fire), **extra})
+        """Fire one event with the fire's details, the zone it's near, and a summary ready for a notification."""
+        summary = self.coordinator.wording.fire_alert(event_type, zone, fire, extra.get("previous_size_ha"))
+        self._trigger_event(event_type, {"zone": zone, **fire_info(fire), **extra, "summary": summary})
         self.async_write_ha_state()
 
     @callback

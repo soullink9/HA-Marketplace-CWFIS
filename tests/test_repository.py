@@ -14,7 +14,8 @@ from custom_components.cwfis import const
 ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION = ROOT / "custom_components" / "cwfis"
 TRANSLATIONS = json.loads((INTEGRATION / "translations" / "en.json").read_text(encoding="utf-8"))
-BLUEPRINT = ROOT / "blueprints" / "automation" / "cwfis" / "local_impact_alert.yaml"
+FRENCH = json.loads((INTEGRATION / "translations" / "fr.json").read_text(encoding="utf-8"))
+BLUEPRINTS = sorted((ROOT / "blueprints" / "automation" / "cwfis").glob("*.yaml"))
 
 
 def strings(value, path=""):
@@ -26,36 +27,74 @@ def strings(value, path=""):
         yield path, value
 
 
-@pytest.mark.parametrize(("path", "text"), list(strings(TRANSLATIONS)), ids=lambda value: value[:40])
+@pytest.mark.parametrize(
+    ("path", "text"), list(strings(TRANSLATIONS)) + list(strings(FRENCH)), ids=lambda value: value[:40]
+)
 def test_no_translation_string_holds_a_url(path, text):
     """hassfest rejects URLs in translations: pass them in through description_placeholders instead."""
     assert not re.search(r"https?://|www\.", text), path
 
 
-def test_every_configure_field_has_a_label_and_a_description():
-    step = TRANSLATIONS["options"]["step"]["init"]
-    from custom_components.cwfis.config_flow import OPTIONS_SCHEMA
+@pytest.mark.parametrize("translations", [TRANSLATIONS, FRENCH], ids=["en", "fr"])
+def test_every_configure_section_and_field_has_a_label_and_a_description(translations):
+    from custom_components.cwfis.config_flow import OPTIONS_SCHEMA, SECTIONS
 
-    fields = {str(key) for key in OPTIONS_SCHEMA.schema}
-    assert set(step["data"]) == fields
-    assert set(step["data_description"]) == fields
+    step = translations["options"]["step"]["init"]
+    assert set(step["sections"]) == set(SECTIONS)
+    for name, fields in SECTIONS.items():
+        section = step["sections"][name]
+        assert section["name"] and section["description"]
+        assert set(section["data"]) == set(section["data_description"]) == {str(field) for field in fields}
+    rest = {str(key) for key in OPTIONS_SCHEMA.schema} - set(SECTIONS)
+    assert set(step["data"]) == set(step["data_description"]) == rest
+
+
+def keys(value, path=""):
+    """Every key path in the translations, with the {placeholders} of each string."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from keys(inner, f"{path}.{key}")
+    else:
+        yield path, tuple(sorted(re.findall(r"{(\w+)}", value)))
+
+
+def test_french_has_exactly_the_english_strings_and_placeholders():
+    assert dict(keys(FRENCH)) == dict(keys(TRANSLATIONS))
+
+
+def test_french_says_it_is_ai_generated_where_people_see_it_first():
+    """Soul's rule for the French translation: say plainly that it's AI-generated and may contain errors."""
+    assert "générée par IA" in FRENCH["config"]["step"]["user"]["description"]
+    assert "générée par IA" in FRENCH["options"]["step"]["init"]["description"]
+    assert "AI-generated" in TRANSLATIONS["selector"]["language"]["options"]["fr"]
+    assert "IA" in FRENCH["selector"]["language"]["options"]["fr"]
 
 
 @pytest.mark.parametrize(
     ("selector", "options"),
-    [("map_fires", const.MAP_FIRES_MODES), ("map_images", list(const.MAPS)), ("air_quality_scale", const.AQ_SCALES)],
+    [
+        ("map_fires", const.MAP_FIRES_MODES),
+        ("map_images", list(const.MAPS)),
+        ("air_quality_scale", const.AQ_SCALES),
+        ("language", const.LANGUAGES),
+    ],
 )
 def test_every_choice_in_the_configure_lists_has_a_label(selector, options):
     assert sorted(TRANSLATIONS["selector"][selector]["options"]) == sorted(options)
+    assert sorted(FRENCH["selector"][selector]["options"]) == sorted(options)
 
 
-def test_the_blueprint_uses_only_its_inputs_and_levels_the_sensors_can_have():
-    text = BLUEPRINT.read_text(encoding="utf-8")
-    declared = set(re.findall(r"^ {8}(\w+):\n {10}name:", text, re.MULTILINE))
-    used = set(re.findall(r"!input (\w+)", text))
+@pytest.mark.parametrize("blueprint", BLUEPRINTS, ids=lambda path: path.stem)
+def test_each_blueprint_uses_only_its_inputs_and_values_the_entities_can_have(blueprint):
+    config = load_yaml_dict(str(blueprint))
+    declared = set()
+    for key, item in config["blueprint"]["input"].items():
+        declared |= set(item["input"]) if "input" in item else {key}  # a section of the form, or one field
+    used = set(re.findall(r"!input (\w+)", blueprint.read_text(encoding="utf-8")))
     assert declared == used
-    levels = {level[0] for level in const.US_AQI + const.CA_AQHI} | set(const.FIRE_THREAT)
-    assert set(re.findall(r"value: (\w+)", text)) <= levels
+    values = {level[0] for level in const.US_AQI + const.CA_AQHI} | set(const.FIRE_THREAT)
+    values |= {"new_fire_nearby", "stage_changed", "fire_grew", "fire_out"}  # the Fire alert's event types
+    assert set(re.findall(r"value: (\w+)", blueprint.read_text(encoding="utf-8"))) <= values
 
 
 def test_the_minimum_home_assistant_agrees_everywhere():
@@ -65,7 +104,8 @@ def test_the_minimum_home_assistant_agrees_everywhere():
     assert re.fullmatch(r"\d{4}\.\d{1,2}\.0", minimum)
     assert f"**Needs:** Home Assistant {short} or newer." in (ROOT / "README.md").read_text()
     assert f"**Needs:** Home Assistant **{short} or newer**." in (ROOT / "docs" / "Installation.md").read_text()
-    assert f'min_version: "{minimum}"' in BLUEPRINT.read_text()
+    for blueprint in BLUEPRINTS:
+        assert f'min_version: "{minimum}"' in blueprint.read_text(), blueprint.name
     marketplace = (ROOT / "CONTRIBUTING.md").read_text().split("### The Marketplace", 1)[1].split("###", 1)[0]
     assert f"`{minimum}`" in marketplace
 

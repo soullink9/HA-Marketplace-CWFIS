@@ -4,8 +4,8 @@ blueprint:
   description: >
     Notifies your phone when wildfire smoke or fire threatens a place you watch, using the CWFIS **Smoke impact**
     and **Fire threat** sensors. It notifies only when a level gets worse (and, optionally, when it clears), and
-    each message carries the sensor's advice. You can also run your own actions, for example turning on an air
-    purifier or setting the HVAC to recirculate when smoke arrives.
+    each message says why, when smoke is at its worst, and what to do. Tapping it opens the map. You can also run your
+    own actions, for example turning on an air purifier or setting the HVAC to recirculate when smoke arrives.
 
 
     This is a heads-up, not an official warning: always follow your local authorities.
@@ -101,6 +101,14 @@ blueprint:
             device:
               filter:
                 - integration: mobile_app
+        tap_path:
+          name: Page to open when tapped
+          description: >
+            A dashboard path. /map is Home Assistant's own map; for the CWFIS dashboard's map, use its address, for
+            example /dashboard-cwfis/map.
+          default: /map
+          selector:
+            text:
     extra:
       name: Extra actions (optional)
       collapsed: true
@@ -133,6 +141,7 @@ variables:
   smoke_levels: !input smoke_levels
   fire_levels: !input fire_levels
   notify_all_clear: !input notify_all_clear
+  tap_path: !input tap_path
   levels: "{{ smoke_levels if trigger.id == 'smoke' else fire_levels }}"
   old: "{{ trigger.from_state.attributes.get('severity') if trigger.from_state else none }}"
   new: "{{ trigger.to_state.attributes.get('severity') if trigger.to_state else none }}"
@@ -151,8 +160,12 @@ actions:
     device_id: !input notify_device
     title: "{{ place }}: {{ level }}"
     message: >
-      {% if cleared %}All clear.{% elif trigger.id == 'fire' %}{{ trigger.to_state.attributes.reason }}.
-      {{ trigger.to_state.attributes.advice }}{% else %}{{ trigger.to_state.attributes.advice }}{% endif %}
+      {% set why = trigger.to_state.attributes.get('reason' if trigger.id == 'fire' else 'summary') %}
+      {% if worse and why %}{{ why }}. {% endif %}{{ trigger.to_state.attributes.advice }}
+    data:
+      url: "{{ tap_path }}"
+      clickAction: "{{ tap_path }}"
+      group: cwfis
   - if:
       - condition: template
         value_template: "{{ worse and trigger.id == 'smoke' }}"

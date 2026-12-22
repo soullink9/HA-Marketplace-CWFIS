@@ -2,7 +2,9 @@
 
 Everything belongs to one device called **CWFIS**. Entity IDs follow the entity names, for example `sensor.cwfis_active_fires`. Entities for extra zones and provinces have the zone or province name added, for example `sensor.cwfis_nearest_active_fire_cottage` or `sensor.cwfis_active_fires_quebec`.
 
-Distance sensors show miles automatically if Home Assistant uses US units. Areas stay in hectares, as the fire agencies report them; to see acres, open the sensor's settings and change its unit. Attributes are always in kilometres and hectares.
+Distance sensors show miles automatically if Home Assistant uses US units, in whole miles or kilometres (pick more decimals in the sensor's settings). Areas stay in hectares, as the fire agencies report them; to see acres, open the sensor's settings and change its unit. Number attributes are always in kilometres and hectares. The sentences CWFIS writes (`advice`, `reason`, `summary`) use your units and the language picked under [Settings](Settings.md).
+
+The entity IDs in these docs are the English ones. If Home Assistant was set to French when CWFIS was added, the IDs follow the French names instead; look them up under **Settings → Entities**. The CWFIS dashboard finds them either way. **Fire danger** keeps its English states in every language, so automations keep working.
 
 ## National sensors
 
@@ -36,8 +38,8 @@ There's one pair for Home and one for each extra watch zone. They turn the numbe
 
 | Name | States | Notes |
 |---|---|---|
-| Smoke impact | US AQI: Good, Moderate, Unhealthy for sensitive groups, Unhealthy, Very unhealthy, Hazardous. Canada's AQHI: Low risk, Moderate risk, High risk, Very high risk. | The worse of the air **now** and the forecast peak over the **next 24 hours**, so it warns before smoke arrives. "Now" is your own PM2.5 sensor for Home when one is set, otherwise the forecast. The scale is picked under [Settings](Settings.md). Attributes: `scale`, `index` (the AQI or AQHI number), `severity`, `advice`, `level_now`, `pm25_now`, `pm25_now_source` (`sensor` or `forecast`), `pm25_max_24h` and `peak_time_24h`. |
-| Fire threat | None, Watch, Warning, Danger | See [How the Numbers Work](How-the-Numbers-Work.md#local-impact) for the rules. Attributes: `severity`, `reason`, `advice`, `danger_distance_km`, `warning_distance_km`, `nearest_fire`, `nearest_perimeter_km`, `nearest_hotspot_km` and `fire_danger`. |
+| Smoke impact | US AQI: Good, Moderate, Unhealthy for sensitive groups, Unhealthy, Very unhealthy, Hazardous. Canada's AQHI: Low risk, Moderate risk, High risk, Very high risk. | The worse of the air **now** and the forecast peak over the **next 24 hours**, so it warns before smoke arrives. "Now" is your own PM2.5 sensor for Home when one is set, otherwise the forecast. The scale is picked under [Settings](Settings.md). Attributes: `scale`, `index` (the AQI or AQHI number), `severity`, `advice`, `summary` (when smoke is at its worst, for example "PM2.5 peaks at 74 µg/m³ tomorrow at 5 AM"), `level_now`, `pm25_now`, `pm25_now_source` (`sensor` or `forecast`), `pm25_max_24h` and `peak_time_24h`. |
+| Fire threat | None, Watch, Warning, Danger | See [How the Numbers Work](How-the-Numbers-Work.md#local-impact) for the rules. Attributes: `severity`, `reason` (for example "Out of control fire BC K71668, 9 mi NNW"), `advice`, `danger_distance_km`, `warning_distance_km`, `nearest_fire`, `nearest_perimeter_km`, `nearest_hotspot_km` and `fire_danger`. |
 
 `severity` is the level's position (0 is the best), so automations can tell whether things got better or worse. Both sensors are a guide, not an official warning: always follow your local authorities.
 
@@ -66,7 +68,7 @@ These are optional. You get **Active fires** and **Area burned** for each agency
 | Fire grew | It has grown by 25 % and at least 10 ha since the last alert. `previous_size_ha` is included. |
 | Fire out | It's declared out. |
 
-Every event carries `zone`, `fire`, `agency`, `stage_of_control`, `size_ha`, `distance_km`, `direction` and `status_date`. An event entity's state is the time of its last event, so it shows **Unknown** until the first event fires. That's normal.
+Every event carries `zone`, `fire`, `agency`, `stage_of_control`, `size_ha`, `distance_km`, `direction`, `status_date` and `summary`, one line ready for a notification, such as "New fire BC K71668, 26 mi NNW of Cottage: out of control, 12 ha (30 acres)". An event entity's state is the time of its last event, so it shows **Unknown** until the first event fires. That's normal.
 
 ## Map markers
 

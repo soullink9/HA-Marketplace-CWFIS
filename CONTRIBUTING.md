@@ -14,8 +14,12 @@ python -m venv .venv-typing && .venv-typing/bin/python -m pip install -r require
 ruff check && ruff format --check
 .venv-typing/bin/python -m mypy
 python -m pytest
+node --test tests/frontend/*.test.mjs
 python scripts/build_package.py
 ```
+
+The dashboard's JavaScript (`custom_components/cwfis/frontend/`) is tested with Node.js's own test runner: no
+`package.json` and no npm packages.
 
 The type check runs in its own environment, against the Home Assistant release CWFIS targets
 (`requirements_typing.txt`), because the tests' requirements bring an older one. It's mypy in strict mode

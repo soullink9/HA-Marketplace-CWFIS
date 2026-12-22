@@ -19,7 +19,9 @@ tests/
 ├── test_<platform>.py          one per platform (sensor, binary_sensor, event, geo_location, image)
 ├── test_init.py, test_config_flow.py, test_coordinator.py, test_diagnostics.py, test_helpers.py
 ├── test_repairs.py             repairs for watch zones and sensors that no longer exist
-├── test_repository.py          translations, the blueprint, versions, links and the quality scale
+├── test_texts.py, test_dashboard.py, test_blueprints.py   wording, the dashboard's layout, the blueprints run as automations
+├── frontend/cwfis-dashboard.test.mjs   the dashboard's JavaScript (node --test)
+├── test_repository.py          translations, the blueprints, versions, links and the quality scale
 └── test_release.py             the release scripts and workflows, publishing against a fake Gitea
 custom_components/cwfis/
 ├── LICENSE                     MIT, the same as the repository's
@@ -35,9 +37,12 @@ custom_components/cwfis/
 ├── event.py                    Fire alert event entity
 ├── geo_location.py             map markers
 ├── image.py                    map images
-├── config_flow.py              setup (after checking CWFIS can be reached) and the Configure form
+├── texts.py                    the sentences CWFIS writes itself (advice, reasons, summaries), in English and French
+├── dashboard.py                the CWFIS dashboard: serves its script and answers its cwfis/dashboard question
+├── frontend/cwfis-dashboard.js the CWFIS dashboard itself (a dashboard strategy, plain JavaScript)
+├── config_flow.py              setup (after checking CWFIS can be reached) and the Configure form, in sections
 ├── diagnostics.py              the diagnostics download, every location detail redacted
-├── translations/en.json        entity names, form text, event types, error messages and repairs
+├── translations/en.json, fr.json  entity names, form text, event types, error messages and repairs (French: AI-generated)
 ├── icons.json                  entity icons, by translation key
 └── brand/                      integration icon (icon.png, icon@2x.png)
 ```
@@ -83,6 +88,18 @@ Unique IDs and the English names must never change: a new install's entity IDs c
 Map markers (`geo_location`) are named "CWFIS {fire}" (translation key `fire_marker`), belong to no device (there can be hundreds), and have the unique ID `<entry id>_fire_<national fire id>`, so a marker keeps its entity ID across restarts. A marker whose fire goes out is removed from the entity registry too, and at setup any marker left from a fire that went out while Home Assistant was stopped is cleared, so none are left orphaned.
 
 Each zone's Prescribed burns sensor starts disabled on a new install (`DISABLED_BY_DEFAULT` in `sensor.py`): it's the least used number and never feeds an alert or Fire threat.
+
+## Wording, languages and units
+
+Home Assistant translates entity names, states and form text from `translations/<language>.json`. A whole sentence in an attribute (`advice`, `reason`, `summary`) can't be translated that way, so `texts.py` keeps those in English and French. `coordinator.wording` gives the `Wording` for the moment it's asked: the language (the **Language of advice and alerts** setting, or Home Assistant's), miles or kilometres from Home Assistant's unit system, and a 12- or 24-hour clock from its country. State values never change with the language, so automations keep working.
+
+To add a language: copy `translations/en.json` to `<language>.json`, add the language's block to `TEXTS` in `texts.py` and to `TEXTS` in `frontend/cwfis-dashboard.js`, and add it to `LANGUAGES` in `const.py` and to `selector.language` in every translation. The tests check every language has every string with the same placeholders.
+
+## The dashboard
+
+`async_setup()` in `__init__.py` calls `dashboard.async_setup_dashboard()`: it serves `frontend/` at `/cwfis_frontend`, has every page load `cwfis-dashboard.js?v=<version>` (`frontend.add_extra_js_url`), and registers the read-only `cwfis/dashboard` websocket command. The script registers the `custom:cwfis` dashboard strategy and lists it under **Community dashboards** (`window.customStrategies`). Each time the dashboard opens it asks `cwfis/dashboard` for the zones, provinces, maps and the entity IDs of everything enabled (looked up by unique ID, so renamed entities are found), and `buildDashboard()` turns that into views made of Home Assistant's own cards. `buildDashboard()` is a pure function so `node --test` can check it without a browser.
+
+The frontend is an `after_dependency`, not a dependency: every Home Assistant with a user interface has it, and the tests (whose requirements don't include the frontend's package) still set the integration up.
 
 ## Data sources
 

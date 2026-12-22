@@ -6,3 +6,8 @@
 # can't be forced onto 2026.12 (it imports httpx before Home Assistant 2026.12 aliases it to httpx2). CWFIS itself
 # targets the latest Home Assistant only; move this up to the first version that brings it as soon as there is one.
 pytest-homeassistant-custom-component==0.13.375
+# Home Assistant 2026.10.4's own versions of these two. pytest-homeassistant-custom-component asks for any version
+# from 4.0 up, and habluetooth 8 (2026-12-14) dropped a function its fixtures patch, which fails every test before it
+# starts. Remove both lines with the next pytest-homeassistant-custom-component.
+habluetooth==7.1.2
+bleak==3.0.2

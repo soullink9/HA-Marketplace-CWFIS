@@ -1,13 +1,19 @@
 """Base entity shared by every CWFIS sensor, binary sensor, event and image."""
 
-from homeassistant.core import Event, EventStateChangedData, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, PROVINCES
+from .const import DOMAIN, PROVINCES, PROVINCES_FR
 from .coordinator import CwfisConfigEntry, CwfisCoordinator
 from .helpers import ZoneData
+
+
+def province_name(hass: HomeAssistant, code: str) -> str:
+    """A reporting agency's name, in French when Home Assistant is (it's part of the entity's translated name)."""
+    names = PROVINCES_FR if hass.config.language.startswith("fr") else PROVINCES
+    return names.get(code, code)
 
 
 class CwfisEntity(CoordinatorEntity[CwfisCoordinator]):
@@ -31,7 +37,7 @@ class CwfisEntity(CoordinatorEntity[CwfisCoordinator]):
         if province:
             uid = f"{province.lower()}_{key}"
             self._attr_translation_key = f"{key}_province"
-            self._attr_translation_placeholders = {"province": PROVINCES.get(province, province)}
+            self._attr_translation_placeholders = {"province": province_name(entry.runtime_data.hass, province)}
         elif zone != "home":
             uid = f"{zone}_{key}"
             self._attr_translation_key = f"{key}_zone"

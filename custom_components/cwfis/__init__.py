@@ -6,20 +6,32 @@ File layout:
   coordinator.py    fetches all data once per update and does the calculations
   entity.py         base entity: shared device, naming and availability
   sensor.py / binary_sensor.py / event.py / geo_location.py / image.py   the entity platforms
+  texts.py          the sentences CWFIS writes itself (advice, reasons, summaries), in English and French
+  dashboard.py, frontend/   the ready-made CWFIS dashboard
   config_flow.py    one-click setup and the Configure (options) form
   diagnostics.py    the diagnostics download, with every location detail redacted
 """
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
 
 from .const import ALERT_STORAGE_KEY, ALERT_STORAGE_VERSION, DOMAIN
 from .coordinator import CwfisConfigEntry, CwfisCoordinator, repair_issue_ids
+from .dashboard import async_setup_dashboard
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.EVENT, Platform.GEO_LOCATION, Platform.IMAGE, Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Offer the CWFIS dashboard, once per Home Assistant start (before the first entry is set up)."""
+    await async_setup_dashboard(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: CwfisConfigEntry) -> bool:

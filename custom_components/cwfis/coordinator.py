@@ -36,6 +36,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_LANGUAGE,
     CONF_PM25,
     CONF_RADIUS,
     CONF_SMOKE_RADIUS,
@@ -43,6 +44,7 @@ from .const import (
     CONF_ZONES,
     CWFIF_WFS,
     DANGER_LEVELS,
+    DEFAULT_LANGUAGE,
     DEFAULT_RADIUS,
     DEFAULT_SMOKE_RADIUS,
     DOMAIN,
@@ -81,6 +83,7 @@ from .helpers import (
     read_capped,
     rounded,
 )
+from .texts import Wording, wording
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -235,6 +238,11 @@ class CwfisCoordinator(DataUpdateCoordinator[CwfisData]):
         self._request_slots = asyncio.Semaphore(MAX_PARALLEL_REQUESTS)
         # How the last request to each layer went, for the diagnostics download (never the response itself).
         self.last_requests: dict[str, dict[str, Any]] = {}
+
+    @property
+    def wording(self) -> Wording:
+        """The language and units for the sentences in attributes (advice, reasons and summaries)."""
+        return wording(self.hass, self.config_entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE))
 
     # ------------------------------------------------------------------
     # Low-level requests

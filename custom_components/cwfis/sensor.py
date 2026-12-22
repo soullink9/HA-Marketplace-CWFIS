@@ -6,6 +6,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import PERCENTAGE, UnitOfArea, UnitOfDensity, UnitOfLength
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CA_AQHI,
@@ -91,10 +92,15 @@ class CwfisSensor(CwfisEntity, SensorEntity):
         unit, self._attr_device_class, self._attr_state_class = spec
         super().__init__(entry, key, **where)
         self._attr_native_unit_of_measurement = unit
+        if self._attr_device_class is DISTANCE:
+            # Fire positions are reported to about 100 m; whole kilometres or miles are easier to read. Anyone can
+            # pick more decimals in the entity's settings.
+            self._attr_suggested_display_precision = 0
         if self._attr_device_class is AREA:
             # Fire agencies report hectares. Without this, Home Assistant would switch US-unit installs to acres,
             # changing the numbers people already use; anyone can still pick acres in the entity's settings.
             self._attr_suggested_unit_of_measurement = unit
+            self._attr_suggested_display_precision = 0  # whole hectares, as the season totals are counted
         elif self._attr_device_class is SensorDeviceClass.ENUM:
             # Fire danger's state values stay the ones earlier versions used ("Very high", not "very_high").
             self._attr_options = list(DANGER_LEVELS)
@@ -217,15 +223,18 @@ class SmokeImpact(WatchingEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The index, what to do, and the PM2.5 readings behind it."""
+        """The index, what to do, when it's worst, and the PM2.5 readings behind it."""
         a = self._assess()
         if a is None:
             return {"scale": self._scale}
+        wording = self.coordinator.wording
+        peak_time = dt_util.parse_datetime(a["peak_time_24h"]) if a["peak_time_24h"] else None
         return {
             "scale": self._scale,
             "index": a["index"],
             "severity": a["severity"],
-            "advice": a["advice"],
+            "advice": wording.text(f"advice_{a['level']}"),
+            "summary": wording.smoke_summary(a["pm25_now"], a["pm25_max_24h"], peak_time),
             "level_now": a["now"] and a["now"]["level"],
             "pm25_now": a["pm25_now"],
             "pm25_now_source": a["pm25_now_source"],
@@ -238,7 +247,7 @@ class FireThreat(CwfisEntity, SensorEntity):
     """How directly fire threatens a zone: none, watch, warning or danger, with the reason and advice."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = list(FIRE_THREAT)
+    _attr_options = FIRE_THREAT
 
     def __init__(self, entry: CwfisConfigEntry, zone: str) -> None:
         """Read the danger and warning distances from the options."""
@@ -246,20 +255,24 @@ class FireThreat(CwfisEntity, SensorEntity):
         self._danger_km = entry.options.get(CONF_DANGER_DISTANCE, DEFAULT_DANGER_DISTANCE)
         self._warning_km = entry.options.get(CONF_WARNING_DISTANCE, DEFAULT_WARNING_DISTANCE)
 
+    def _assess(self) -> tuple[str, str]:
+        """The threat level and the reason for it."""
+        return fire_threat(self.zone_data, self._danger_km, self._warning_km, self.coordinator.wording)
+
     @property
     def native_value(self) -> str:
         """The threat level."""
-        return fire_threat(self.zone_data, self._danger_km, self._warning_km)[0]
+        return self._assess()[0]
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Why, what to do, and the nearest fire."""
-        level, reason = fire_threat(self.zone_data, self._danger_km, self._warning_km)
+        level, reason = self._assess()
         nearest = self.zone_data["nearest"]
         return {
-            "severity": list(FIRE_THREAT).index(level),
+            "severity": FIRE_THREAT.index(level),
             "reason": reason,
-            "advice": FIRE_THREAT[level],
+            "advice": self.coordinator.wording.text(f"advice_{level}"),
             "danger_distance_km": self._danger_km,
             "warning_distance_km": self._warning_km,
             "nearest_fire": fire_info(nearest) if nearest else None,

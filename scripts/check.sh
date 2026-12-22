@@ -2,7 +2,8 @@
 # Runs every check a release needs, the same way on Gitea, on GitHub and on your own machine (after
 # scripts/install.sh, on Python 3.14):
 #
-#   scripts/check.sh            lint, the type check, every test, then build dist/cwfis.zip and check it installs
+#   scripts/check.sh            lint, the type check, every test (Python and the dashboard's JavaScript), then build
+#                               dist/cwfis.zip and check it installs
 #   scripts/check.sh lint       ruff only
 #   scripts/check.sh types      the type check only (mypy --strict, settings in pyproject.toml)
 #   scripts/check.sh tests      the type check, the tests and the build, without ruff
@@ -25,6 +26,8 @@ fi
 if [[ "$what" == "all" || "$what" == "tests" ]]; then
   echo "== tests"
   python -m pytest
+  echo "== frontend tests"
+  node --test tests/frontend/*.test.mjs
   echo "== build"
   python scripts/build_package.py
 fi

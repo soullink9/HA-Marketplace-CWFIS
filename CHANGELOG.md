@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026.12.21
+
+Polish: a ready-made dashboard, alerts that read well in your own units, a tidier settings form, and French.
+
+- **A ready-made CWFIS dashboard.** **Settings → Dashboards → Add dashboard** now lists **CWFIS** under Community
+  dashboards. It has an overview of every zone (a coloured box saying what needs attention and what to do, every
+  number, and a table of the closest fires), a map with a fire icon for each active fire, and a Canada view with the
+  season, its trend, every province, your map pictures and the Fire alert log. It follows your zones, provinces and
+  maps by itself. If it isn't listed, refresh the page once after updating.
+- **Alerts in miles or kilometres, as your Home Assistant uses.** Fire threat's `reason`, the advice and the new
+  summaries now give distances in your units, fire IDs as short as their map markers ("BC K71668", not
+  "2026_BC_2026_K71668"), and sizes with acres added for people who use miles. The wording of `reason` changes a
+  little; its state values don't.
+- **Smoke impact says when.** A new `summary` attribute says when smoke will be at its worst, for example "PM2.5 peaks
+  at 74 µg/m³ tomorrow at 5 AM", and the local impact alert blueprint now includes it.
+- **A ready-made line for every Fire alert.** Each event carries a `summary`, such as "New fire BC K71668, 26 mi NNW of
+  Cottage: out of control, 12 ha (30 acres)".
+- **New fire alert blueprint.** **CWFIS fire alert** notifies your phone about new fires near a zone and fires that
+  grew (and, if you like, stage changes and fires declared out), one notification per alert.
+- **Notifications open the map when tapped.** Both blueprints have a new **Page to open when tapped** setting,
+  `/map` by default. To get this and the clearer wording in automations you already made from the local impact alert
+  blueprint, re-import it: **Settings → Automations & scenes → Blueprints → ⋮ → Re-import blueprint**.
+- **A tidier Configure form.** The settings are grouped into **Alerts**, **Smoke** and **Maps and provinces**.
+  Your saved settings carry over unchanged.
+- **French.** Entity names, the Configure form, repairs and errors follow Home Assistant's language, and a new
+  **Language of advice and alerts** setting picks the language of the sentences CWFIS writes and of the dashboard
+  (automatic by default). **The French translation is AI-generated and may contain errors**; the form, the dashboard
+  and the docs say so.
+- **Easier to read.** Distances show whole miles or kilometres and areas whole hectares (more decimals can be picked
+  in a sensor's settings), and Smoke impact and Fire threat have an icon for every level.
+- **Screenshots** in the README and the docs.
+
+### Repository
+
+- New `texts.py` holds the sentences CWFIS writes, in both languages; `translations/fr.json` is the French
+  translation. Tests check that both languages have every string with the same placeholders, and that the French is
+  marked as AI-generated.
+- New `dashboard.py` and `frontend/cwfis-dashboard.js` (plain JavaScript, no build step, nothing downloaded): the
+  dashboard strategy and the read-only `cwfis/dashboard` websocket command it asks. Its tests run with
+  `node --test tests/frontend/*.test.mjs` (no npm packages), which `scripts/check.sh` now runs; `scripts/install.sh`
+  installs Debian's Node.js where it's missing (Gitea's Python image).
+- New `tests/test_blueprints.py` runs both blueprints as real automations; new `test_texts.py` and
+  `test_dashboard.py`.
+- `requirements_test.txt` pins `habluetooth` 7.1.2 and `bleak` 3.0.2, Home Assistant 2026.10.4's own versions:
+  `habluetooth` 8 (2026-12-14) dropped a function `pytest-homeassistant-custom-component` 0.13.375 patches, which
+  failed every test before it started. Remove both with the next `pytest-homeassistant-custom-component`.
+- The dashboard, the Configure form and the French were also tried in a running Home Assistant 2026.12.2 with made-up
+  fire data. The blueprints were run as automations in the tests, not with a real phone.
+
 ## 2026.12.13
 
 CWFIS now meets Home Assistant's integration quality scale up to its top tier, Platinum. What you'll notice:

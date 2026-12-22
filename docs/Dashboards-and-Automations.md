@@ -2,6 +2,24 @@
 
 Everything here uses Home Assistant's built-in cards and the automation editor. No custom cards or helpers are needed.
 
+## The CWFIS dashboard
+
+Go to **Settings → Dashboards → Add dashboard**, and pick **CWFIS** under **Community dashboards**. If it isn't listed, refresh the page (Ctrl+Shift+R) once after installing or updating CWFIS.
+
+It has three views:
+
+- **Overview**: a section for Home and each watch zone. On top, a coloured box for each level that needs attention: the reason, when smoke will be at its worst, and what to do. Below it, every number for that zone and a table of the closest fires inside the alert radius. When nothing needs attention it says so.
+- **Map**: your zones and a fire icon for every active fire (as the **Fires on map** setting says).
+- **Canada**: this season's numbers, the trend of active fires and area burned, every province, your province sensors, the map pictures you picked and the Fire alert log.
+
+![The Canada view in the dark theme, with made-up numbers](images/dashboard-canada.png)
+
+You don't need to edit it: it's built afresh each time it's opened, so new zones, provinces and maps appear by themselves, and disabled or hidden entities are left out. To change it, open it, choose **⋮ → Edit dashboard → Take control**, which turns it into an ordinary dashboard you can change card by card (it then no longer follows your settings).
+
+Its words follow the **Language of advice and alerts** setting, or your own language in your profile when that's automatic. The French text is AI-generated and may contain errors.
+
+The cards below are for adding CWFIS to a dashboard of your own.
+
 ## Summary and map
 
 A summary row plus a map of every active fire:
@@ -40,7 +58,7 @@ entities:
 
 ## Local impact
 
-One card that answers "what does this mean for me?". It shows the smoke and fire levels, and the advice only for the ones that need attention:
+One card that answers "what does this mean for me?". It shows the smoke and fire levels, and the reason, timing and advice only for the ones that need attention:
 
 ```yaml
 type: vertical-stack
@@ -60,11 +78,7 @@ cards:
       {{ state_attr(fire, 'advice') }}
       {% endif %}
       {% if state_attr(smoke, 'severity') | int(0) > 0 %}
-      **🌫️ {{ state_translated(smoke) }}**
-      {%- if state_attr(smoke, 'level_now') != states(smoke) %}
-      expected by {{ as_timestamp(state_attr(smoke, 'peak_time_24h')) | timestamp_custom('%a %H:%M') }}
-      {%- endif %}
-      ({{ state_attr(smoke, 'pm25_max_24h') }} µg/m³ forecast peak).
+      **🌫️ {{ state_translated(smoke) }}:** {{ state_attr(smoke, 'summary') }}.
       {{ state_attr(smoke, 'advice') }}
       {% endif %}
       {% if state_attr(fire, 'severity') | int(0) == 0 and state_attr(smoke, 'severity') | int(0) == 0 %}
@@ -74,15 +88,25 @@ cards:
 
 For an extra zone, use its sensors instead, for example `sensor.cwfis_smoke_impact_cottage`.
 
-## Local impact alerts
+## Notifications
 
-The **CWFIS local impact alert** blueprint notifies your phone when **Smoke impact** or **Fire threat** gets worse, with the advice in the message. You choose which levels matter, whether to hear when it clears, and extra actions to run, such as turning on an air purifier when smoke arrives.
+Two blueprints notify your phone through the Home Assistant Companion app. Their messages are in your units (miles or kilometres) and in the language CWFIS uses, and tapping one opens the map: Home Assistant's own (`/map`) unless you give the address of another page, such as the CWFIS dashboard's map view (for example `/dashboard-cwfis/map`; the address is in your browser's address bar).
+
+### Local impact alerts
+
+The **CWFIS local impact alert** blueprint notifies you when **Smoke impact** or **Fire threat** gets worse, for example *"Out of control fire BC K71668, 9 mi NNW. A fire is very close. Follow local authorities' instructions..."* or *"PM2.5 peaks at 74 µg/m³ tomorrow at 5 AM. At-risk people should..."*. You choose which levels matter, whether to hear when it clears, and extra actions to run, such as turning on an air purifier when smoke arrives.
 
 [![Open your Home Assistant instance and import the CWFIS local impact alert blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fsoullink9%2FHA-Marketplace-CWFIS%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcwfis%2Flocal_impact_alert.yaml)
 
-Or go to **Settings → Automations & scenes → Blueprints → Import blueprint** and paste
-`https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/local_impact_alert.yaml`.
-Then create an automation from it, once for each place you want to hear about.
+Create an automation from it once for each place you want to hear about.
+
+### Fire alerts
+
+The **CWFIS fire alert** blueprint notifies you about individual fires inside any zone's alert radius, for example *"New fire BC K71668, 26 mi NNW of Cottage: out of control, 12 ha (30 acres)"* or *"Grown from 40 ha to 310 ha: fire QC 512, 88 km N of Home"*. You choose which kinds: a new fire and a fire that grew by default, a change of stage and a fire declared out if you want them too. Several alerts from one update each get their own notification.
+
+[![Open your Home Assistant instance and import the CWFIS fire alert blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fsoullink9%2FHA-Marketplace-CWFIS%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcwfis%2Ffire_alert.yaml)
+
+To import either one by hand, go to **Settings → Automations & scenes → Blueprints → Import blueprint** and paste its address: `https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/local_impact_alert.yaml` or `https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/fire_alert.yaml`.
 
 ## Map images and alert history
 
@@ -90,18 +114,9 @@ Then create an automation from it, once for each place you want to hear about.
 - **Alert history:** add a **Logbook** card for `event.cwfis_fire_alert`.
 - **Season trend:** add a **Statistics graph** card for **Active fires** or **Area burned**. These sensors keep long-term statistics, so the whole season's curve is available.
 
-## Alert notifications
+## Your own fire alert automation
 
-In **Settings → Automations & scenes → Create automation**:
-
-1. **Trigger:** Entity → **State**, entity **CWFIS Fire alert**, with "from" and "to" left empty.
-2. **Condition (optional):** Entity → **State** on the same entity, choosing the **Event type** attribute, if you only want some event types.
-3. **Action:** your notify action, with a message such as:
-
-```text
-{{ trigger.to_state.attributes.event_type }} – {{ trigger.to_state.attributes.fire }},
-{{ trigger.to_state.attributes.distance_km }} km {{ trigger.to_state.attributes.direction }} of {{ trigger.to_state.attributes.zone }}
-```
+To build your own instead of using the blueprint, trigger on the **CWFIS Fire alert** entity's **State** (leave "from" and "to" empty), optionally add a condition on its **Event type** attribute, and send `{{ trigger.to_state.attributes.summary }}`: the same ready-made line the blueprint sends. Every other detail (`zone`, `fire`, `stage_of_control`, `size_ha`, `distance_km`, `direction`) is there too.
 
 ## Other useful automations
 

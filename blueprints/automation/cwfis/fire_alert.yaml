@@ -1,0 +1,96 @@
+blueprint:
+  name: CWFIS fire alert
+  author: CWFIS integration
+  description: >
+    Notifies your phone about individual fires near a place you watch: a new fire, a change in its stage of control,
+    a fire that has grown, or a fire declared out. Each message says which fire, how big it is, and how far away in
+    your own units. Tapping it opens the map. The **Alert radius** on the CWFIS Configure form decides which fires
+    count as near.
+
+
+    This is a heads-up, not an official warning: always follow your local authorities.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  source_url: https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/fire_alert.yaml
+  input:
+    fire_alert:
+      name: Fire alert entity
+      description: The CWFIS Fire alert entity. It covers Home and every extra watch zone.
+      selector:
+        entity:
+          filter:
+            - integration: cwfis
+              domain: event
+    event_types:
+      name: What to notify about
+      default:
+        - new_fire_nearby
+        - fire_grew
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: New fire nearby
+              value: new_fire_nearby
+            - label: Fire grew (by 25 % and at least 10 ha)
+              value: fire_grew
+            - label: Stage of control changed
+              value: stage_changed
+            - label: Fire out
+              value: fire_out
+    notify_device:
+      name: Phone to notify
+      description: A device with the Home Assistant Companion app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    tap_path:
+      name: Page to open when tapped
+      description: >
+        A dashboard path. /map is Home Assistant's own map; for the CWFIS dashboard's map, use its address, for
+        example /dashboard-cwfis/map.
+      default: /map
+      selector:
+        text:
+    extra_actions:
+      name: Extra actions (optional)
+      description: For example, announce it on a speaker. The message is in the variable "summary".
+      default: []
+      selector:
+        action:
+
+# One update can bring several alerts at once; each gets its own notification, in turn.
+mode: queued
+max: 50
+
+triggers:
+  - trigger: state
+    entity_id: !input fire_alert
+
+variables:
+  event_types: !input event_types
+  tap_path: !input tap_path
+  summary: "{{ trigger.to_state.attributes.get('summary') if trigger.to_state else none }}"
+
+conditions:
+  # The state is the time of the event. Home Assistant brings the last one back after a restart or a reload, so only
+  # a recent time is a new alert.
+  - condition: template
+    value_template: >
+      {% set fired = as_datetime(trigger.to_state.state, none) if trigger.to_state else none %}
+      {{ fired is not none and now() - fired < timedelta(minutes=2)
+         and trigger.to_state.attributes.get('event_type') in event_types }}
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "CWFIS: {{ trigger.to_state.attributes.zone }}"
+    message: "{{ summary }}"
+    data:
+      url: "{{ tap_path }}"
+      clickAction: "{{ tap_path }}"
+      group: cwfis
+  - sequence: !input extra_actions

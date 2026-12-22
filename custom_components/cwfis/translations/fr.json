@@ -1,0 +1,299 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Système canadien d'information sur les feux de végétation",
+        "description": "Ajoute les données du SCIFV (CWFIS) sur les incendies à partir de l'emplacement de votre domicile. Utilisez ensuite Configurer pour modifier les paramètres. Traduction générée par IA : elle peut contenir des erreurs."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "CWFIS est déjà configuré. Utilisez Configurer sur l'entrée existante pour modifier ses paramètres."
+    },
+    "error": {
+      "cannot_connect": "Impossible de joindre CWFIS. Vérifiez que Home Assistant est connecté à Internet, puis sélectionnez Valider pour réessayer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Paramètres de CWFIS",
+        "description": "Toutes les distances sont en kilomètres. L'enregistrement applique les changements immédiatement. Traduction générée par IA : elle peut contenir des erreurs.",
+        "data": {
+          "language": "Langue des conseils et des alertes"
+        },
+        "data_description": {
+          "language": "La langue des conseils, des explications et des résumés d'alerte rédigés par CWFIS, ainsi que du tableau de bord CWFIS. Automatique suit la langue de Home Assistant. Le texte français est généré par IA et peut contenir des erreurs. Les noms et les états suivent toujours la langue de Home Assistant."
+        },
+        "sections": {
+          "alerts": {
+            "name": "Alertes",
+            "description": "Les lieux à surveiller, et à quelle distance un incendie devient important.",
+            "data": {
+              "radius": "Rayon d'alerte",
+              "zones": "Zones de surveillance supplémentaires (facultatif)",
+              "warning_distance": "Menace d'incendie : distance d'avertissement",
+              "danger_distance": "Menace d'incendie : distance de danger"
+            },
+            "data_description": {
+              "radius": "Les incendies signalés par les agences à cette distance ou moins d'une zone sont considérés comme proches et déclenchent les événements Alerte d'incendie. Les points chauds, les périmètres et les brûlages dirigés sont aussi comptés dans ce rayon.",
+              "zones": "Le domicile est toujours surveillé. Ajoutez des zones (chalet, famille, voyage) pour obtenir les mêmes capteurs pour chacune.",
+              "warning_distance": "La menace d'incendie passe à Avertissement lorsqu'un incendie actif, un périmètre ou un point chaud détecté par satellite est à cette distance ou moins. Doit être au moins égale à la distance de danger.",
+              "danger_distance": "La menace d'incendie passe à Danger lorsqu'un incendie non maîtrisé ou un périmètre d'incendie est à cette distance ou moins d'une zone."
+            }
+          },
+          "smoke": {
+            "name": "Fumée",
+            "description": "L'échelle de qualité de l'air, et vos propres capteurs de vent et de PM2,5.",
+            "data": {
+              "air_quality_scale": "Échelle de qualité de l'air",
+              "smoke_radius": "Rayon de fumée",
+              "wind_entity": "Capteur de direction du vent (facultatif)",
+              "pm25_entity": "Capteur de PM2,5 (facultatif)",
+              "pm25_threshold": "Seuil de fumée PM2,5"
+            },
+            "data_description": {
+              "air_quality_scale": "L'échelle utilisée par Impact de la fumée. Automatique choisit la CAS canadienne lorsque le pays de Home Assistant est le Canada, et l'IQA américain sinon.",
+              "smoke_radius": "La distance maximale à laquelle un incendie peut être considéré comme une source de fumée pour Incendie au vent et Fumée d'incendie.",
+              "wind_entity": "Un capteur indiquant la direction D'OÙ vient le vent, en degrés. Active Incendie au vent.",
+              "pm25_entity": "Un capteur de qualité de l'air PM2,5 (p. ex. AirNow ou PurpleAir). Active Fumée d'incendie.",
+              "pm25_threshold": "À partir de cette valeur de PM2,5, l'air est considéré comme enfumé. 35 µg/m³ est la norme de 24 heures de l'EPA américaine."
+            }
+          },
+          "maps": {
+            "name": "Cartes et provinces",
+            "description": "Marqueurs d'incendie, images cartographiques du Canada et capteurs par province.",
+            "data": {
+              "map_fires": "Incendies sur la carte",
+              "map_images": "Images cartographiques (facultatif)",
+              "provinces": "Capteurs par province (facultatif)"
+            },
+            "data_description": {
+              "map_fires": "Les incendies qui reçoivent un marqueur sur la carte (entité geo_location.cwfis_*).",
+              "map_images": "Cartes du Canada produites par le SCIFV, une entité image chacune. Elles complètent les marqueurs; affichez-les avec une carte Entité image.",
+              "provinces": "Ajoute les capteurs Incendies actifs et Superficie brûlée pour chaque agence choisie. Toutes les agences figurent toujours dans les attributs des capteurs nationaux."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "warning_inside_danger": "La distance d'avertissement doit être au moins égale à la distance de danger."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "fire_upwind": {
+        "name": "Incendie au vent"
+      },
+      "wildfire_smoke": {
+        "name": "Fumée d'incendie"
+      },
+      "fire_nearby": {
+        "name": "Incendie dans le rayon d'alerte"
+      },
+      "fire_nearby_zone": {
+        "name": "Incendie dans le rayon d'alerte ({zone})"
+      }
+    },
+    "event": {
+      "fire_alert": {
+        "name": "Alerte d'incendie",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_fire_nearby": "Nouvel incendie à proximité",
+              "stage_changed": "Changement d'état",
+              "fire_grew": "Incendie en croissance",
+              "fire_out": "Incendie éteint"
+            }
+          }
+        }
+      }
+    },
+    "geo_location": {
+      "fire_marker": {
+        "name": "CWFIS {fire}"
+      }
+    },
+    "image": {
+      "map_fire_danger": {
+        "name": "Carte du danger d'incendie"
+      },
+      "map_fire_danger_tomorrow": {
+        "name": "Carte de prévision du danger d'incendie (demain)"
+      },
+      "map_smoke": {
+        "name": "Carte de la fumée"
+      },
+      "map_hotspots": {
+        "name": "Carte des points chauds (24 h)"
+      }
+    },
+    "sensor": {
+      "reported_today": {
+        "name": "Signalés aujourd'hui"
+      },
+      "active": {
+        "name": "Incendies actifs"
+      },
+      "out": {
+        "name": "Incendies éteints"
+      },
+      "total": {
+        "name": "Total des incendies"
+      },
+      "area": {
+        "name": "Superficie brûlée"
+      },
+      "fires_vs_last_year": {
+        "name": "Incendies par rapport à l'an dernier"
+      },
+      "area_vs_last_year": {
+        "name": "Superficie brûlée par rapport à l'an dernier"
+      },
+      "smoke_forecast": {
+        "name": "Prévision de fumée PM2,5 (max. 24 h)"
+      },
+      "active_province": {
+        "name": "Incendies actifs ({province})"
+      },
+      "area_province": {
+        "name": "Superficie brûlée ({province})"
+      },
+      "nearest": {
+        "name": "Incendie actif le plus proche"
+      },
+      "nearest_zone": {
+        "name": "Incendie actif le plus proche ({zone})"
+      },
+      "nearby": {
+        "name": "Incendies actifs à proximité"
+      },
+      "nearby_zone": {
+        "name": "Incendies actifs à proximité ({zone})"
+      },
+      "perimeter": {
+        "name": "Périmètre d'incendie le plus proche"
+      },
+      "perimeter_zone": {
+        "name": "Périmètre d'incendie le plus proche ({zone})"
+      },
+      "hotspots": {
+        "name": "Points chauds à proximité (24 h)"
+      },
+      "hotspots_zone": {
+        "name": "Points chauds à proximité (24 h) ({zone})"
+      },
+      "prescribed": {
+        "name": "Brûlages dirigés à proximité"
+      },
+      "prescribed_zone": {
+        "name": "Brûlages dirigés à proximité ({zone})"
+      },
+      "danger": {
+        "name": "Danger d'incendie"
+      },
+      "danger_zone": {
+        "name": "Danger d'incendie ({zone})"
+      },
+      "smoke_impact": {
+        "name": "Impact de la fumée",
+        "state": {
+          "good": "Bon",
+          "moderate": "Modéré",
+          "unhealthy_sensitive": "Mauvais pour les groupes sensibles",
+          "unhealthy": "Mauvais",
+          "very_unhealthy": "Très mauvais",
+          "hazardous": "Dangereux",
+          "low_risk": "Risque faible",
+          "moderate_risk": "Risque modéré",
+          "high_risk": "Risque élevé",
+          "very_high_risk": "Risque très élevé"
+        }
+      },
+      "fire_threat": {
+        "name": "Menace d'incendie",
+        "state": {
+          "none": "Aucune",
+          "watch": "Veille",
+          "warning": "Avertissement",
+          "danger": "Danger"
+        }
+      },
+      "smoke_impact_zone": {
+        "name": "Impact de la fumée ({zone})",
+        "state": {
+          "good": "Bon",
+          "moderate": "Modéré",
+          "unhealthy_sensitive": "Mauvais pour les groupes sensibles",
+          "unhealthy": "Mauvais",
+          "very_unhealthy": "Très mauvais",
+          "hazardous": "Dangereux",
+          "low_risk": "Risque faible",
+          "moderate_risk": "Risque modéré",
+          "high_risk": "Risque élevé",
+          "very_high_risk": "Risque très élevé"
+        }
+      },
+      "fire_threat_zone": {
+        "name": "Menace d'incendie ({zone})",
+        "state": {
+          "none": "Aucune",
+          "watch": "Veille",
+          "warning": "Avertissement",
+          "danger": "Danger"
+        }
+      }
+    }
+  },
+  "selector": {
+    "map_fires": {
+      "options": {
+        "all": "Tous les incendies actifs",
+        "nearby": "Seulement les incendies dans le rayon d'alerte",
+        "none": "Aucun"
+      }
+    },
+    "map_images": {
+      "options": {
+        "fire_danger": "Carte du danger d'incendie",
+        "fire_danger_tomorrow": "Carte de prévision du danger d'incendie (demain)",
+        "smoke": "Carte de la fumée",
+        "hotspots": "Carte des points chauds (24 h)"
+      }
+    },
+    "air_quality_scale": {
+      "options": {
+        "auto": "Automatique (selon le pays de Home Assistant)",
+        "us_aqi": "Indice de qualité de l'air américain (IQA, EPA)",
+        "ca_aqhi": "Cote air santé canadienne (CAS)"
+      }
+    },
+    "language": {
+      "options": {
+        "auto": "Automatique (langue de Home Assistant)",
+        "en": "English",
+        "fr": "Français (généré par IA, peut contenir des erreurs)"
+      }
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Impossible d'obtenir les incendies signalés auprès de CWFIS ({reason}). Home Assistant réessaiera."
+    }
+  },
+  "issues": {
+    "missing_zones": {
+      "title": "La zone de surveillance CWFIS {entity_id} n'existe plus",
+      "description": "La zone {entity_id} figure toujours sous **Zones de surveillance supplémentaires** dans les paramètres de CWFIS, mais elle n'existe plus dans Home Assistant; CWFIS ne peut donc pas la surveiller. Ouvrez **Paramètres → Appareils et services → Canadian Wildland Fire Information System → Configurer** et retirez-la des **Zones de surveillance supplémentaires**, ou recréez la zone. Ce message disparaît de lui-même une fois le problème corrigé."
+    },
+    "missing_wind_entity": {
+      "title": "Le capteur de direction du vent CWFIS {entity_id} n'existe plus",
+      "description": "Les paramètres de CWFIS utilisent {entity_id} comme **Capteur de direction du vent**, mais il n'existe plus dans Home Assistant; Incendie au vent et Fumée d'incendie ne peuvent donc pas utiliser le vent. Ouvrez **Paramètres → Appareils et services → Canadian Wildland Fire Information System → Configurer** et choisissez un autre capteur de direction du vent ou effacez le paramètre. Ce message disparaît de lui-même une fois le problème corrigé."
+    },
+    "missing_pm25_entity": {
+      "title": "Le capteur de PM2,5 CWFIS {entity_id} n'existe plus",
+      "description": "Les paramètres de CWFIS utilisent {entity_id} comme **Capteur de PM2,5**, mais il n'existe plus dans Home Assistant; Fumée d'incendie et Impact de la fumée ne peuvent donc pas le lire. Ouvrez **Paramètres → Appareils et services → Canadian Wildland Fire Information System → Configurer** et choisissez un autre capteur de PM2,5 ou effacez le paramètre. Ce message disparaît de lui-même une fois le problème corrigé."
+    }
+  }
+}

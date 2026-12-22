@@ -19,6 +19,7 @@ from .const import (
     US_AQI,
     WATCH_DANGER_LEVELS,
 )
+from .texts import COMPASS, Wording, fire_label
 
 # Plain dicts keep the data easy to store, compare and show as attributes; these names say which dict is meant.
 type Fire = dict[str, Any]  # one fire record, checked by clean_fire (plus distance/bearing once measured)
@@ -76,9 +77,7 @@ def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
 
 def compass(deg: float) -> str:
     """Turn a bearing in degrees into a 16-point compass direction, e.g. 337 -> 'NNW'."""
-    return ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][
-        round(deg / 22.5) % 16
-    ]
+    return COMPASS[round(deg / 22.5) % 16]
 
 
 def number(value: Any, low: float, high: float) -> float | None:
@@ -205,31 +204,30 @@ def fire_info(fire: Fire) -> dict[str, Any]:
 def air_quality(pm25: float, scale: str) -> dict[str, Any]:
     """Air quality level for a PM2.5 value (µg/m³) on the US AQI ("us_aqi") or Canada's AQHI-Plus ("ca_aqhi").
 
-    Returns the level key, the index number, its severity (the level's position, 0 = best) and the advice.
+    Returns the level key, the index number and its severity (the level's position, 0 = best).
     """
     if scale == "ca_aqhi":
         index = max(1, ceil(pm25 / 10))
-        for severity, (level, highest, advice) in enumerate(CA_AQHI):
+        for severity, (level, highest) in enumerate(CA_AQHI):
             if highest is None or index <= highest:
                 return {
                     "level": level,
                     "index": index if index <= 10 else "10+",
                     "severity": severity,
-                    "advice": advice,
                 }
 
     pm25 = floor(max(pm25, 0) * 10) / 10  # the EPA truncates PM2.5 to one decimal before looking it up
     low = 0.0
-    for severity, (level, high, aqi_low, aqi_high, advice) in enumerate(US_AQI):
+    for severity, (level, high, aqi_low, aqi_high) in enumerate(US_AQI):
         if pm25 <= high or severity == len(US_AQI) - 1:
             index = round(aqi_low + (aqi_high - aqi_low) * (min(pm25, high) - low) / (high - low))
-            return {"level": level, "index": index, "severity": severity, "advice": advice}
+            return {"level": level, "index": index, "severity": severity}
         low = high + 0.1
     raise AssertionError("unreachable")  # the last level catches everything
 
 
-def fire_threat(zone: ZoneData, danger_km: float, warning_km: float) -> tuple[str, str]:
-    """Fire threat level for one zone's data, and the reason for it.
+def fire_threat(zone: ZoneData, danger_km: float, warning_km: float, wording: Wording) -> tuple[str, str]:
+    """Fire threat level for one zone's data, and the reason for it in the user's language and units.
 
     danger:  a fire that isn't under control, or a fire perimeter, within danger_km.
     warning: any active fire, perimeter or satellite hotspot within warning_km (or a controlled fire in danger_km).
@@ -238,29 +236,37 @@ def fire_threat(zone: ZoneData, danger_km: float, warning_km: float) -> tuple[st
     nearest, perimeter, hotspot = zone["nearest"], zone["perimeter"], zone.get("hotspot_distance")
     uncontrolled = next((f for f in zone["nearby"] if f.get("stage_of_control_status") != "UC"), None)
 
-    def fire_text(fire: Fire) -> str:
-        """How a fire is described in the reason: stage, ID, distance and direction."""
-        stage: str | None = fire.get("stage_of_control_status")
-        label = STAGES.get(stage, stage) if stage else "Active"
-        return (
-            f"{label.lower().capitalize()} fire {fire['national_fire_id']} "
-            f"{fire['distance']} km {compass(fire['bearing'])}"
+    def fire_reason(key: str, fire: Fire, **values: Any) -> str:
+        """A reason that names a fire, with where it is and its stage of control."""
+        stage = wording.stage(fire.get("stage_of_control_status"))
+        if wording.language == "en":  # only the English reason starts with the stage
+            stage = stage[:1].upper() + stage[1:]
+        return wording.text(
+            key,
+            stage=stage,
+            fire=fire_label(fire["national_fire_id"]),
+            distance=wording.distance(fire["distance"]),
+            direction=wording.direction(fire["bearing"]),
+            **values,
         )
 
     if uncontrolled and uncontrolled["distance"] <= danger_km:
-        return "danger", fire_text(uncontrolled)
+        return "danger", fire_reason("reason_fire", uncontrolled)
     if perimeter is not None and perimeter <= danger_km:
-        return "danger", f"Fire perimeter {perimeter} km away"
+        return "danger", wording.text("reason_perimeter", distance=wording.distance(perimeter))
     if nearest and nearest["distance"] <= warning_km:
-        return "warning", fire_text(nearest)
+        return "warning", fire_reason("reason_fire", nearest)
     if perimeter is not None and perimeter <= warning_km:
-        return "warning", f"Fire perimeter {perimeter} km away"
+        return "warning", wording.text("reason_perimeter", distance=wording.distance(perimeter))
     if hotspot is not None and hotspot <= warning_km:
-        return "warning", f"Satellite hotspot {hotspot} km away (possibly an unreported fire)"
+        return "warning", wording.text("reason_hotspot", distance=wording.distance(hotspot))
     if zone["nearby"]:
-        return "watch", f"{len(zone['nearby'])} active fire(s) in the alert radius, nearest {fire_text(nearest)}"
+        count = len(zone["nearby"])
+        key = "reason_fire_nearby" if count == 1 else "reason_fires_nearby"
+        return "watch", fire_reason(key, zone["nearby"][0], count=count)
     if zone["hotspots"]:
-        return "watch", f"{zone['hotspots']} satellite hotspot(s) in the alert radius"
+        key = "reason_hotspot_nearby" if zone["hotspots"] == 1 else "reason_hotspots_nearby"
+        return "watch", wording.text(key, count=zone["hotspots"])
     if zone["danger"] in WATCH_DANGER_LEVELS:
-        return "watch", f"Fire danger is {zone['danger']}"
-    return "none", "No active fires or hotspots in the alert radius"
+        return "watch", wording.text("reason_fire_danger", danger=wording.text(f"danger_{zone['danger']}"))
+    return "none", wording.text("reason_none")
