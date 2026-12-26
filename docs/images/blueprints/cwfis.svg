@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CWFIS blueprints icon: a wildfire among trees. Same blueprint-paper tile as the icons in HA-Marketplace-Blueprints.
+     Source for blueprints/automation/cwfis/icon.png (256) and icon@2x.png (512). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2468b4"/>
+      <stop offset="1" stop-color="#123f78"/>
+    </linearGradient>
+    <pattern id="minor" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+    </pattern>
+    <pattern id="major" width="128" height="128" patternUnits="userSpaceOnUse">
+      <path d="M128 0H0V128" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="3"/>
+    </pattern>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="fire" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff5a1f"/>
+      <stop offset="1" stop-color="#ffd24a"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#paper)"/>
+    <rect width="512" height="512" fill="url(#minor)"/>
+    <rect width="512" height="512" fill="url(#major)"/>
+  </g>
+
+  <!-- pines -->
+  <g fill="#ffffff" stroke="#ffffff" stroke-width="8" stroke-linejoin="round">
+    <path d="M102 232 L129 288 H119 L137 356 H111 V404 H93 V356 H67 L85 288 H75 Z"/>
+    <path d="M410 232 L437 288 H427 L445 356 H419 V404 H401 V356 H375 L393 288 H383 Z"/>
+  </g>
+  <!-- flame -->
+  <path d="M250 92 C258 160 166 206 166 312 C166 364 206 404 256 404 C306 404 346 364 346 312 C346 268 334 232 314 200 C308 222 300 236 284 246 C288 186 280 128 250 92 Z" fill="url(#fire)" stroke="#ffffff" stroke-width="20" stroke-linejoin="round"/>
+</svg>

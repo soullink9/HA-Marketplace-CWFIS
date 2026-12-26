@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.25
+
+No changes to the integration. The blueprints now have a picture.
+
+- **Blueprint icon.** An `icon.png` (256×256) and an `icon@2x.png` (512×512) sit next to the two blueprints, for tools
+  that install and update blueprints and show the picture they find there: a wildfire among trees, in the style of
+  the HA-Marketplace-Blueprints icons. Both blueprints share it. The blueprints themselves haven't changed.
+
+### Repository
+
+- The icon's SVG source is `docs/images/blueprints/cwfis.svg`, and a test checks that the source and both sizes exist.
+
 ## 2026.12.22
 
 A much fuller CWFIS dashboard, and the Canada tab is no longer blank.

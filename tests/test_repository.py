@@ -4,6 +4,7 @@ that the README links every docs page, and the quality scale."""
 import json
 from pathlib import Path
 import re
+import struct
 import tomllib
 
 from homeassistant.util.yaml import load_yaml_dict
@@ -95,6 +96,14 @@ def test_each_blueprint_uses_only_its_inputs_and_values_the_entities_can_have(bl
     values = {level[0] for level in const.US_AQI + const.CA_AQHI} | set(const.FIRE_THREAT)
     values |= {"new_fire_nearby", "stage_changed", "fire_grew", "fire_out"}  # the Fire alert's event types
     assert set(re.findall(r"value: (\w+)", blueprint.read_text(encoding="utf-8"))) <= values
+
+
+@pytest.mark.parametrize(("name", "size"), [("icon.png", 256), ("icon@2x.png", 512)])
+def test_the_blueprints_have_an_icon_next_to_them(name, size):
+    assert (ROOT / "docs" / "images" / "blueprints" / "cwfis.svg").is_file()  # what the PNGs are drawn from
+    data = (ROOT / "blueprints" / "automation" / "cwfis" / name).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", data[16:24]) == (size, size)  # width and height, from the PNG's header
 
 
 def test_the_minimum_home_assistant_agrees_everywhere():

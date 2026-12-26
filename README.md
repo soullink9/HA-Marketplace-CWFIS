@@ -71,7 +71,7 @@ Data this project uses:
 - **Canadian Wildland Fire Information System (CWFIS)** and the **Canadian Wildland Fire Information Framework (CWFIF)**, from Natural Resources Canada, Canadian Forest Service. It provides reported and prescribed fires, hotspots, fire perimeters, fire danger and map images. *Contains information licensed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada).*
 - **[Open-Meteo](https://open-meteo.com/)**, which provides the air-quality forecast, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its forecast comes from the **Copernicus Atmosphere Monitoring Service (CAMS)** and was generated using Copernicus Atmosphere Monitoring Service information.
 
-This project is not affiliated with or endorsed by the Government of Canada, Natural Resources Canada, Open-Meteo or ECMWF. The icon is original artwork made for this project.
+This project is not affiliated with or endorsed by the Government of Canada, Natural Resources Canada, Open-Meteo or ECMWF. The icons are original artwork made for this project.
 
 Everything else was written for this project, with help from Claude, Anthropic's AI model.
 

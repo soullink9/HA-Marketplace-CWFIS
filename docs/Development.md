@@ -6,7 +6,7 @@ This page explains how the code fits together. How to check a change and how to 
 
 ```text
 README.md                 the front page; CHANGELOG.md and CONTRIBUTING.md sit next to it
-docs/                     every other page
+docs/                     every other page; images/blueprints/cwfis.svg is the source of the blueprints' icon
 scripts/                  the checks and release helpers every workflow runs (see Tests and releases below)
 .gitea/workflows/         tests and releases on Gitea, the main copy (no GitHub needed)
 .github/workflows/        GitHub's checks (hassfest, the Marketplace's) and its copy of each release
@@ -23,6 +23,7 @@ tests/
 ├── frontend/*.test.mjs         the dashboard's JavaScript (node --test)
 ├── test_repository.py          translations, the blueprints, versions, links and the quality scale
 └── test_release.py             the release scripts and workflows, publishing against a fake Gitea
+blueprints/automation/cwfis/  the two notification blueprints and the icon they share (icon.png, icon@2x.png)
 custom_components/cwfis/
 ├── LICENSE                     MIT, the same as the repository's
 ├── __init__.py                 setup, unload and removal
@@ -47,6 +48,8 @@ custom_components/cwfis/
 ├── icons.json                  entity icons, by translation key
 └── brand/                      integration icon (icon.png, icon@2x.png)
 ```
+
+The blueprints' icon is drawn from `docs/images/blueprints/cwfis.svg`, on the same blueprint-paper tile as the icons in HA-Marketplace-Blueprints. After changing it, render it again at 256×256 (`icon.png`) and 512×512 (`icon@2x.png`) with any SVG renderer.
 
 ## How an update works
 
