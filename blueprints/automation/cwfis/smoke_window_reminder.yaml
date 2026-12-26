@@ -1,0 +1,221 @@
+blueprint:
+  name: CWFIS windows and smoke reminder
+  author: CWFIS integration
+  description: >
+    Tells you which windows and doors are open when wildfire smoke arrives or is forecast in the next 24 hours, warns
+    you if one is opened while it's smoky, and says when you can air out the house again. You need the
+    CWFIS **Smoke impact** sensor and window or door sensors.
+
+
+    This is a heads-up, not an official warning: always follow your local authorities.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  source_url: https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/smoke_window_reminder.yaml
+  input:
+    main:
+      name: Windows and smoke
+      icon: mdi:window-open-variant
+      input:
+        smoke_sensor:
+          name: Smoke impact sensor
+          description: The CWFIS Smoke impact sensor for your home.
+          selector:
+            entity:
+              filter:
+                - integration: cwfis
+                  domain: sensor
+        windows:
+          name: Windows and doors
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                  device_class:
+                    - window
+                    - door
+                    - garage_door
+                    - opening
+        notify_target:
+          name: Notify
+          description: A phone, a Matrix room or another notify entity.
+          selector:
+            target:
+              entity:
+                domain: notify
+        smoke_limit:
+          name: Smoky from
+          description: 35 µg/m³ is about where US air quality becomes unhealthy for sensitive groups.
+          default: 35
+          selector:
+            number:
+              min: 10
+              max: 250
+              unit_of_measurement: µg/m³
+              mode: slider
+        remind_forecast:
+          name: Remind me when smoke is forecast
+          default: true
+          selector:
+            boolean:
+        remind_opened:
+          name: Remind me when a window is opened while it's smoky
+          default: true
+          selector:
+            boolean:
+        remind_clear:
+          name: Tell me when I can air out the house
+          default: true
+          selector:
+            boolean:
+    timing:
+      name: Timing
+      icon: mdi:timer-outline
+      collapsed: true
+      input:
+        day_start:
+          name: Morning starts at
+          description: >
+            Forecast and airing out messages wait until morning. Smoke that's already here is announced at any hour.
+          default: "08:00:00"
+          selector:
+            time:
+        day_end:
+          name: Night starts at
+          default: "22:00:00"
+          selector:
+            time:
+        smoke_delay:
+          name: Must stay smoky for
+          description: Ignores short spikes, such as a barbecue.
+          default:
+            minutes: 10
+          selector:
+            duration:
+        open_delay:
+          name: Window must stay open for
+          default:
+            minutes: 2
+          selector:
+            duration:
+        clear_delay:
+          name: Air out once it has stayed below the limit for
+          default:
+            hours: 1
+          selector:
+            duration:
+
+# A message can wait for morning while another window is opened, so runs don't block each other.
+mode: parallel
+max: 20
+
+trigger_variables:
+  smoke_sensor: !input smoke_sensor
+  smoke_limit: !input smoke_limit
+
+triggers:
+  - trigger: template
+    value_template: "{{ state_attr(smoke_sensor, 'pm25_now') | float(-1) >= smoke_limit }}"
+    for: !input smoke_delay
+    id: smoke
+  - trigger: template
+    value_template: "{{ state_attr(smoke_sensor, 'pm25_max_24h') | float(-1) >= smoke_limit }}"
+    id: forecast
+    enabled: !input remind_forecast
+  # Every morning, for smoke forecast overnight and windows opened since.
+  - trigger: time
+    at: !input day_start
+    id: forecast
+    enabled: !input remind_forecast
+  - trigger: state
+    entity_id: !input windows
+    from: "off"
+    to: "on"
+    for: !input open_delay
+    id: opened
+    enabled: !input remind_opened
+  # No reading counts as clean here, so that a restart doesn't look like smoke that has just cleared.
+  - trigger: template
+    value_template: "{{ state_attr(smoke_sensor, 'pm25_now') | float(-1) < smoke_limit }}"
+    for: !input clear_delay
+    id: clear
+    enabled: !input remind_clear
+
+variables:
+  windows: !input windows
+
+actions:
+  - if:
+      - condition: trigger
+        id: clear
+      - condition: not
+        conditions:
+          - condition: time
+            after: !input day_start
+            before: !input day_end
+    then:
+      - wait_for_trigger:
+          - trigger: time
+            at: !input day_start
+          - trigger: template
+            value_template: "{{ state_attr(smoke_sensor, 'pm25_now') | float(-1) >= smoke_limit }}"
+            id: smoky_again
+      - condition: template
+        value_template: "{{ wait.trigger.id != 'smoky_again' }}"
+  - variables:
+      now_pm25: "{{ state_attr(smoke_sensor, 'pm25_now') | float(-1) }}"
+      peak_pm25: "{{ state_attr(smoke_sensor, 'pm25_max_24h') | float(-1) }}"
+      open_now: "{{ windows | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }}"
+      opened: "{{ trigger.to_state.name if trigger.id == 'opened' else '' }}"
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: smoke
+          - condition: template
+            value_template: "{{ open_now != '' }}"
+        sequence:
+          - action: notify.send_message
+            target: !input notify_target
+            data:
+              title: "Smoke outside: close the windows"
+              message: "PM2.5 is {{ now_pm25 | round(0) }} µg/m³. Still open: {{ open_now }}."
+      - conditions:
+          - condition: trigger
+            id: forecast
+          - condition: time
+            after: !input day_start
+            before: !input day_end
+          - condition: template
+            value_template: "{{ open_now != '' and peak_pm25 >= smoke_limit and now_pm25 < smoke_limit }}"
+        sequence:
+          - action: notify.send_message
+            target: !input notify_target
+            data:
+              title: "Smoke is on the way"
+              message: "{{ state_attr(smoke_sensor, 'summary') }}. Open now: {{ open_now }}."
+      - conditions:
+          - condition: trigger
+            id: opened
+          - condition: template
+            value_template: "{{ now_pm25 >= smoke_limit }}"
+        sequence:
+          - action: notify.send_message
+            target: !input notify_target
+            data:
+              title: "It's smoky outside"
+              message: "{{ opened }} is open and PM2.5 is {{ now_pm25 | round(0) }} µg/m³. Close it to keep smoke out."
+      - conditions:
+          - condition: trigger
+            id: clear
+          - condition: template
+            value_template: "{{ 0 <= now_pm25 < smoke_limit }}"
+        sequence:
+          - action: notify.send_message
+            target: !input notify_target
+            data:
+              title: "You can air out the house"
+              message: >
+                The smoke has cleared: PM2.5 outside is {{ now_pm25 | round(0) }} µg/m³.
+                {% if peak_pm25 >= smoke_limit %}Close up again afterwards, more is forecast:
+                {{ state_attr(smoke_sensor, 'summary') }}.{% endif %}

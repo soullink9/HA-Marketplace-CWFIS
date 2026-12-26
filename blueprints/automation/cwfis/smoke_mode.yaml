@@ -1,0 +1,543 @@
+blueprint:
+  name: CWFIS smoke mode
+  author: CWFIS integration
+  description: >
+    Gets the house ready when wildfire smoke is in the air, and puts it back once the air has stayed clean. It turns
+    on air purifiers, runs the HVAC fan, closes fresh-air intakes, and pauses exhaust fans and automations that would
+    pull smoke in. You need the CWFIS **Smoke impact** sensor and a toggle helper; use whichever devices you have.
+
+
+    It goes by the PM2.5 level right now, not the forecast, so nothing starts a day early.
+
+
+    This is a convenience, not an official warning: always follow your local authorities.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  source_url: https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/smoke_mode.yaml
+  input:
+    smoke:
+      name: Smoke
+      icon: mdi:smoke
+      input:
+        smoke_sensor:
+          name: Smoke impact sensor
+          description: The CWFIS Smoke impact sensor for your home.
+          selector:
+            entity:
+              filter:
+                - integration: cwfis
+                  domain: sensor
+        smoke_toggle:
+          name: Smoke mode toggle
+          description: >
+            A toggle helper only this automation uses. It's on during smoke mode, so a restart can't leave the house
+            half changed. Turn it off yourself to end smoke mode early.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        start_limit:
+          name: Start at
+          description: 35 µg/m³ is about where US air quality becomes unhealthy for sensitive groups.
+          default: 35
+          selector:
+            number:
+              min: 10
+              max: 250
+              unit_of_measurement: µg/m³
+              mode: slider
+        use_hvac:
+          name: Use the HVAC fan
+          description: Moves the air through the HVAC filter. Worth it with a good filter (MERV 13 or better).
+          default: false
+          selector:
+            boolean:
+    devices:
+      name: Purifiers and fresh air
+      icon: mdi:air-purifier
+      description: Leave out whatever you don't have.
+      input:
+        purifiers:
+          name: Air purifiers
+          description: Turned on. The ones that were off are turned off again afterwards.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - fan
+                    - switch
+        purifier_speed:
+          name: Purifier speed
+          description: For purifiers with speeds. 0 leaves the speed alone.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 5
+              unit_of_measurement: "%"
+              mode: slider
+        intakes:
+          name: Fresh-air intakes
+          description: Dampers, vents or ventilation fans that bring in outside air. Closed or turned off.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - cover
+                    - valve
+                    - fan
+                    - switch
+        exhausts:
+          name: Exhaust fans
+          description: Fans that blow air out, which pulls outside air in. Turned off once, when smoke mode starts.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - fan
+                    - switch
+        paused:
+          name: Automations to pause
+          description: >
+            For example, one that runs the bathroom fan, or boosts the HVAC fan for CO₂. Pick only ones that are
+            normally on.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: automation
+    hvac:
+      name: HVAC fan
+      icon: mdi:hvac
+      visible:
+        field: use_hvac
+        value: true
+      input:
+        thermostat:
+          name: Thermostat
+          description: It needs fan speeds (a fan mode setting on its card).
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: climate
+        smoke_fan_mode:
+          name: Fan speed during smoke
+          description: If your thermostat calls it something else, type that name.
+          default: "on"
+          selector:
+            select:
+              custom_value: true
+              options:
+                - "on"
+                - circulate
+                - low
+                - medium
+                - high
+        normal_fan_mode:
+          name: Fallback speed
+          description: Used afterwards when the speed from before isn't known.
+          default: auto
+          selector:
+            select:
+              custom_value: true
+              options:
+                - auto
+                - "on"
+                - low
+                - medium
+                - high
+        fan_only_when_off:
+          name: Switch to fan only while the system is off
+          description: For thermostats that ignore the fan speed while off.
+          default: false
+          selector:
+            boolean:
+    timing:
+      name: Timing
+      icon: mdi:timer-outline
+      collapsed: true
+      input:
+        start_delay:
+          name: Must stay that high for
+          description: Ignores short spikes, such as a barbecue.
+          default:
+            minutes: 10
+          selector:
+            duration:
+        clear_delay:
+          name: End after the air has been clean for
+          default:
+            hours: 1
+          selector:
+            duration:
+        clear_margin:
+          name: Air is clean once below the limit by
+          description: 20% means a 35 µg/m³ limit clears at 28 µg/m³.
+          default: 20
+          selector:
+            number:
+              min: 0
+              max: 50
+              unit_of_measurement: "%"
+              mode: slider
+    extra:
+      name: Notifications and extra actions
+      icon: mdi:bell-outline
+      collapsed: true
+      input:
+        notify_target:
+          name: Notify
+          description: A phone, a Matrix room or another notify entity. Leave empty for none.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: notify
+        start_actions:
+          name: Also when smoke mode starts
+          default: []
+          selector:
+            action:
+        end_actions:
+          name: Also when smoke mode ends
+          default: []
+          selector:
+            action:
+
+# One run lasts as long as smoke mode does. What it did is remembered in the run; the toggle survives a restart.
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  smoke_sensor: !input smoke_sensor
+  start_limit: !input start_limit
+
+triggers:
+  - trigger: template
+    value_template: "{{ state_attr(smoke_sensor, 'pm25_now') | float(-1) >= start_limit }}"
+    for: !input start_delay
+    id: smoke
+  - trigger: state
+    entity_id: !input smoke_toggle
+    from: "off"
+    to: "on"
+    id: by_hand
+  - trigger: homeassistant
+    event: start
+    id: restart
+  # Editing an automation stops its run, so pick smoke mode up again.
+  - trigger: event
+    event_type: automation_reloaded
+    id: reload
+
+variables:
+  smoke_toggle: !input smoke_toggle
+  clear_margin: !input clear_margin
+  clean_limit: "{{ start_limit * (1 - clear_margin / 100) }}"
+  purifiers: !input purifiers
+  purifier_speed: !input purifier_speed
+  intakes: !input intakes
+  exhausts: !input exhausts
+  paused: !input paused
+  use_hvac: !input use_hvac
+  thermostat: !input thermostat
+  smoke_fan_mode: !input smoke_fan_mode
+  normal_fan_mode: !input normal_fan_mode
+  fan_only_when_off: !input fan_only_when_off
+  notify_target: !input notify_target
+  has_notify: >
+    {% set t = notify_target or {} %}
+    {{ (t.get('entity_id') or t.get('device_id') or t.get('area_id') or t.get('floor_id') or t.get('label_id') or [])
+       | length > 0 }}
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id != 'reload' or is_state(smoke_toggle, 'on') }}"
+
+actions:
+  # CWFIS and the devices can take a while to come back after a start.
+  - if:
+      - condition: trigger
+        id: restart
+    then:
+      - wait_template: >
+          {{ is_number(state_attr(smoke_sensor, 'pm25_now'))
+             and (purifiers + intakes + exhausts + ([thermostat] if use_hvac and thermostat else []))
+                 | reject('has_value') | list | count == 0 }}
+        timeout: "00:05:00"
+  - condition: template
+    value_template: >
+      {{ is_state(smoke_toggle, 'on') or state_attr(smoke_sensor, 'pm25_now') | float(-1) >= start_limit }}
+
+  # What to put back afterwards. After a restart that isn't known, so smoke mode is taken to have changed whatever
+  # is now the way it leaves things; exhaust fans then stay off, as most of them only run now and then.
+  - variables:
+      resumed: "{{ is_state(smoke_toggle, 'on') and trigger.id != 'by_hand' }}"
+      purifiers_to_stop: >
+        {{ purifiers | select('is_state', 'on' if resumed else 'off') | list }}
+      purifiers_to_reset: >
+        {% set ns = namespace(found=[]) %}
+        {% for p in purifiers if not resumed and purifier_speed > 0 and is_state(p, 'on')
+           and is_number(state_attr(p, 'percentage')) %}
+          {% set ns.found = ns.found + [{'id': p, 'speed': state_attr(p, 'percentage'),
+                                         'preset': state_attr(p, 'preset_mode') or ''}] %}
+        {% endfor %}
+        {{ ns.found }}
+      intakes_to_reopen: >
+        {{ intakes | select('is_state', ['off', 'closed', 'closing'] if resumed else ['on', 'open', 'opening']) | list }}
+      exhausts_to_restart: "{{ [] if resumed else exhausts | select('is_state', 'on') | list }}"
+      automations_to_resume: >
+        {{ paused | select('is_state', 'off' if resumed else 'on') | list }}
+      # An automation cut off while it was boosting the fan leaves the boost speed behind, so that one isn't "before".
+      fan_was_busy: >
+        {{ paused | select('is_state', 'on') | map('state_attr', 'current') | map('int', 0) | sum > 0 }}
+      # Speeds are matched to the thermostat's own names whatever their case; empty when it doesn't have one.
+      fan_modes: "{{ (state_attr(thermostat, 'fan_modes') or []) if use_hvac and thermostat else [] }}"
+      smoke_speed: >
+        {% set ns = namespace(found='') %}
+        {% for mode in fan_modes if mode | string | lower == smoke_fan_mode | string | trim | lower %}
+          {% set ns.found = mode %}
+        {% endfor %}
+        {{ ns.found }}
+      normal_speed: >
+        {% set ns = namespace(found='') %}
+        {% for mode in fan_modes if mode | string | lower == normal_fan_mode | string | trim | lower %}
+          {% set ns.found = mode %}
+        {% endfor %}
+        {{ ns.found }}
+      hvac_was_off: >
+        {{ use_hvac and fan_only_when_off and smoke_speed != ''
+           and states(thermostat) == ('fan_only' if resumed else 'off') }}
+      speed_before: >
+        {% set speed = state_attr(thermostat, 'fan_mode') if use_hvac and thermostat else none %}
+        {{ normal_speed if speed is none or fan_was_busy or (resumed and speed == smoke_speed) else speed }}
+
+  - action: input_boolean.turn_on
+    target:
+      entity_id: !input smoke_toggle
+
+  # ---- Smoke mode on. One device that fails must not stop the rest, hence continue_on_error. ----
+  - if: "{{ paused | count > 0 }}"
+    then:
+      - action: automation.turn_off
+        target:
+          entity_id: !input paused
+        data:
+          stop_actions: true
+        continue_on_error: true
+  - if: "{{ intakes | count > 0 }}"
+    then:
+      - variables:
+          covers: "{{ intakes | select('match', 'cover[.]') | list }}"
+          valves: "{{ intakes | select('match', 'valve[.]') | list }}"
+          switched: "{{ intakes | reject('match', '(cover|valve)[.]') | list }}"
+      - if: "{{ covers | count > 0 }}"
+        then:
+          - action: cover.close_cover
+            target:
+              entity_id: "{{ covers }}"
+            continue_on_error: true
+      - if: "{{ valves | count > 0 }}"
+        then:
+          - action: valve.close_valve
+            target:
+              entity_id: "{{ valves }}"
+            continue_on_error: true
+      - if: "{{ switched | count > 0 }}"
+        then:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ switched }}"
+            continue_on_error: true
+  # Not when picking up after a restart: a fan someone turned on since then is theirs.
+  - if: "{{ exhausts | count > 0 and not resumed }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: !input exhausts
+        continue_on_error: true
+  - if: "{{ purifiers | count > 0 }}"
+    then:
+      - action: homeassistant.turn_on
+        target:
+          entity_id: !input purifiers
+        continue_on_error: true
+      - variables:
+          # 1 is the "can set a speed" bit of a fan's supported features.
+          with_speeds: >
+            {% set ns = namespace(found=[]) %}
+            {% for p in purifiers if p.startswith('fan.')
+               and state_attr(p, 'supported_features') | int(0) | bitwise_and(1) %}
+              {% set ns.found = ns.found + [p] %}
+            {% endfor %}
+            {{ ns.found }}
+      - if: "{{ purifier_speed > 0 and with_speeds | count > 0 }}"
+        then:
+          - action: fan.set_percentage
+            target:
+              entity_id: "{{ with_speeds }}"
+            data:
+              percentage: "{{ purifier_speed | int }}"
+            continue_on_error: true
+  - if: "{{ has_notify }}"
+    then:
+      - action: notify.send_message
+        target: !input notify_target
+        data:
+          title: "Smoke mode is on"
+          message: >
+            {% set pm25 = state_attr(smoke_sensor, 'pm25_now') %}
+            {% if is_number(pm25) %}PM2.5 outside is {{ pm25 | round(0) }} µg/m³. {% endif %}Keep windows and doors
+            closed.
+        continue_on_error: true
+  - if: "{{ use_hvac and thermostat != '' }}"
+    then:
+      - if: "{{ smoke_speed != '' }}"
+        then:
+          - if: "{{ hvac_was_off and not resumed }}"
+            then:
+              - action: climate.set_hvac_mode
+                target:
+                  entity_id: "{{ thermostat }}"
+                data:
+                  hvac_mode: fan_only
+                continue_on_error: true
+          - action: climate.set_fan_mode
+            target:
+              entity_id: "{{ thermostat }}"
+            data:
+              fan_mode: "{{ smoke_speed }}"
+            continue_on_error: true
+          - wait_template: "{{ state_attr(thermostat, 'fan_mode') | string == smoke_speed | string }}"
+            timeout: "00:01:00"
+      - if: "{{ smoke_speed == '' or state_attr(thermostat, 'fan_mode') | string != smoke_speed | string }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: "{{ this.entity_id }}_fan_speed"
+              title: "Smoke mode: HVAC fan problem"
+              message: >
+                {% set name = state_attr(thermostat, 'friendly_name') or thermostat %}
+                {% if smoke_speed == '' %}
+                {{ name }} has no "{{ smoke_fan_mode }}" fan speed. It offers:
+                {{ fan_modes | join(', ') or 'none (is it offline?)' }}. Pick one of those in the automation.
+                {% else %}
+                {{ name }} didn't switch its fan to {{ smoke_speed }}. Check the thermostat.
+                {% endif %}
+  - sequence: !input start_actions
+
+  # ---- Wait until the air has stayed clean, or someone turns the toggle off. No reading counts as not clean. ----
+  - repeat:
+      sequence:
+        - wait_template: >
+            {{ is_state(smoke_toggle, 'off') or state_attr(smoke_sensor, 'pm25_now') | float(9999) < clean_limit }}
+        - wait_template: >
+            {{ is_state(smoke_toggle, 'off') or state_attr(smoke_sensor, 'pm25_now') | float(9999) >= clean_limit }}
+          timeout: !input clear_delay
+      until: "{{ is_state(smoke_toggle, 'off') or not wait.completed }}"
+
+  # ---- Put things back, except what someone changed in the meantime. ----
+  - if: "{{ use_hvac and smoke_speed != '' and state_attr(thermostat, 'fan_mode') | string == smoke_speed | string }}"
+    then:
+      - if: "{{ speed_before | string not in ['', smoke_speed | string] }}"
+        then:
+          - action: climate.set_fan_mode
+            target:
+              entity_id: "{{ thermostat }}"
+            data:
+              fan_mode: "{{ speed_before }}"
+            continue_on_error: true
+      - if: "{{ hvac_was_off and is_state(thermostat, 'fan_only') }}"
+        then:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: "{{ thermostat }}"
+            data:
+              hvac_mode: "off"
+            continue_on_error: true
+  - variables:
+      stop: "{{ purifiers_to_stop | select('is_state', 'on') | list }}"
+      reset: >
+        {% set ns = namespace(found=[]) %}
+        {% for p in purifiers_to_reset if is_state(p.id, 'on') %}{% set ns.found = ns.found + [p] %}{% endfor %}
+        {{ ns.found }}
+      covers: "{{ intakes_to_reopen | select('match', 'cover[.]') | list }}"
+      valves: "{{ intakes_to_reopen | select('match', 'valve[.]') | list }}"
+      restart: >
+        {{ (intakes_to_reopen | reject('match', '(cover|valve)[.]') | list + exhausts_to_restart)
+           | select('is_state', 'off') | list }}
+  - if: "{{ stop | count > 0 }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: "{{ stop }}"
+        continue_on_error: true
+  - repeat:
+      for_each: "{{ reset }}"
+      sequence:
+        - if: "{{ repeat.item.preset != '' }}"
+          then:
+            - action: fan.set_preset_mode
+              target:
+                entity_id: "{{ repeat.item.id }}"
+              data:
+                preset_mode: "{{ repeat.item.preset }}"
+              continue_on_error: true
+          else:
+            - action: fan.set_percentage
+              target:
+                entity_id: "{{ repeat.item.id }}"
+              data:
+                percentage: "{{ repeat.item.speed | int }}"
+              continue_on_error: true
+  - if: "{{ covers | count > 0 }}"
+    then:
+      - action: cover.open_cover
+        target:
+          entity_id: "{{ covers }}"
+        continue_on_error: true
+  - if: "{{ valves | count > 0 }}"
+    then:
+      - action: valve.open_valve
+        target:
+          entity_id: "{{ valves }}"
+        continue_on_error: true
+  - if: "{{ restart | count > 0 }}"
+    then:
+      - action: homeassistant.turn_on
+        target:
+          entity_id: "{{ restart }}"
+        continue_on_error: true
+  - if: "{{ automations_to_resume | count > 0 }}"
+    then:
+      - action: automation.turn_on
+        target:
+          entity_id: "{{ automations_to_resume }}"
+        continue_on_error: true
+  - variables:
+      ended_by_hand: "{{ is_state(smoke_toggle, 'off') }}"
+  - if: "{{ has_notify }}"
+    then:
+      - action: notify.send_message
+        target: !input notify_target
+        data:
+          title: "Smoke mode is off"
+          message: >
+            {{ 'It was turned off by hand.' if ended_by_hand else 'The air outside is clean again.' }} The house is
+            back to normal.
+        continue_on_error: true
+  - sequence: !input end_actions
+  # Last, so that a restart before this point finishes the job.
+  - action: input_boolean.turn_off
+    target:
+      entity_id: !input smoke_toggle

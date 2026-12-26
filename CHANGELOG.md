@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.12.25.2
+
+Two new blueprints for smoke at home. No changes to the integration.
+
+- **CWFIS smoke mode.** While wildfire smoke is in the air, it turns on air purifiers, runs the HVAC fan, closes fresh-air
+  intakes, turns off exhaust fans, and pauses automations that would pull smoke in. It puts things back once the air
+  has been clean for an hour, except what you changed yourself. It needs a toggle helper, which also lets you start or
+  end it by hand, and it carries on after a restart.
+- **CWFIS windows and smoke reminder.** Tells you which windows and doors are open when smoke arrives or is forecast,
+  warns you if one is opened while it's smoky, and says when you can air out the house again. Forecast and airing out
+  messages wait until morning.
+- Both send messages to a phone, a Matrix room or any other notify entity. How to set them up is in
+  [Dashboards and Automations](docs/Dashboards-and-Automations.md#smoke-at-home).
+
+### Repository
+
+- New `tests/test_smoke_blueprints.py` runs both as real automations with made-up devices: smoke that comes back, a
+  restart in the middle, changes made by hand, and a thermostat without the chosen fan speed. They haven't been tried
+  with real devices.
+
 ## 2026.12.25
 
 No changes to the integration. The blueprints now have a picture.

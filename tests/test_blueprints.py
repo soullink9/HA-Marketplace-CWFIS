@@ -120,7 +120,7 @@ async def test_local_impact_says_why_when_and_what_to_do(hass, servers, freezer)
     ]
 
 
-@pytest.mark.parametrize("name", ["fire_alert", "local_impact_alert"])
+@pytest.mark.parametrize("name", ["fire_alert", "local_impact_alert", "smoke_mode", "smoke_window_reminder"])
 def test_the_source_address_is_the_blueprints_own(name):
     source = load_yaml_dict(str(BLUEPRINTS / f"{name}.yaml"))["blueprint"]["source_url"]
     assert (

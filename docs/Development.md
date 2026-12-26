@@ -21,9 +21,10 @@ tests/
 ├── test_repairs.py             repairs for watch zones and sensors that no longer exist
 ├── test_texts.py, test_dashboard.py, test_blueprints.py   wording, the dashboard's layout, the blueprints run as automations
 ├── frontend/*.test.mjs         the dashboard's JavaScript (node --test)
+├── test_smoke_blueprints.py    smoke mode and the window reminder, run as automations with made-up devices
 ├── test_repository.py          translations, the blueprints, versions, links and the quality scale
 └── test_release.py             the release scripts and workflows, publishing against a fake Gitea
-blueprints/automation/cwfis/  the two notification blueprints and the icon they share (icon.png, icon@2x.png)
+blueprints/automation/cwfis/  the blueprints (two for alerts, two for smoke at home) and the icon they share (icon.png, icon@2x.png)
 custom_components/cwfis/
 ├── LICENSE                     MIT, the same as the repository's
 ├── __init__.py                 setup, unload and removal

@@ -95,6 +95,7 @@ def test_each_blueprint_uses_only_its_inputs_and_values_the_entities_can_have(bl
     assert declared == used
     values = {level[0] for level in const.US_AQI + const.CA_AQHI} | set(const.FIRE_THREAT)
     values |= {"new_fire_nearby", "stage_changed", "fire_grew", "fire_out"}  # the Fire alert's event types
+    values |= {"true"}  # a section shown only when a switch is on
     assert set(re.findall(r"value: (\w+)", blueprint.read_text(encoding="utf-8"))) <= values
 
 

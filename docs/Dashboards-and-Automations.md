@@ -112,6 +112,36 @@ The **CWFIS fire alert** blueprint notifies you about individual fires inside an
 
 To import either one by hand, go to **Settings → Automations & scenes → Blueprints → Import blueprint** and paste its address: `https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/local_impact_alert.yaml` or `https://github.com/soullink9/HA-Marketplace-CWFIS/blob/main/blueprints/automation/cwfis/fire_alert.yaml`.
 
+## Smoke at home
+
+Two more blueprints act on the **Smoke impact** sensor. Both go by PM2.5 in µg/m³ rather than by level names, so they work the same on the US AQI and Canada's AQHI. Their own messages are in English.
+
+"Now" is your PM2.5 sensor when one is set under [Settings](Settings.md), and otherwise the forecast for the current hour. Use a sensor that measures **outdoor** air: with an indoor one, a purifier cleaning the room would look like the smoke clearing.
+
+### Smoke mode
+
+The **CWFIS smoke mode** blueprint gets the house ready when smoke is in the air: it turns on air purifiers, runs the HVAC fan, closes fresh-air intakes, turns off exhaust fans and pauses the automations you pick. Once the air has been clean for an hour, it puts things back. It acts on the smoke level right now, so smoke that's only forecast doesn't start it.
+
+[![Open your Home Assistant instance and import the CWFIS smoke mode blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fsoullink9%2FHA-Marketplace-CWFIS%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcwfis%2Fsmoke_mode.yaml)
+
+1. Create a toggle helper for it under **Settings → Devices & services → Helpers → Create helper → Toggle**, for example "Smoke mode". The blueprint keeps it on for as long as smoke mode lasts, so you can show it on a dashboard. Turn it off to end smoke mode early, or on to start it yourself; it then ends once the air has been clean for an hour.
+2. Create an automation from the blueprint, and pick the Smoke impact sensor, the toggle and the devices you have. Everything else is optional.
+
+Good to know:
+
+- **Pause automations that would work against it.** One that boosts the HVAC fan for CO₂ or runs the bathroom fan can pull smoke in. A paused automation is turned off, which also stops it if it's running, and turned on again afterwards. If a fan boost was under way, the HVAC fan goes back to the fallback speed afterwards.
+- **What you change yourself is kept.** A purifier you turned off stays off, and an HVAC fan you set to another speed stays there.
+- **After a restart,** smoke mode carries on, or finishes if the smoke has gone. What was on before isn't known any more, so purifiers are turned off afterwards, fresh-air intakes and paused automations come back on, the HVAC fan goes to the fallback speed, and exhaust fans stay off.
+- **When CWFIS has no reading,** smoke mode stays as it is until there is one.
+
+### Windows and smoke reminder
+
+The **CWFIS windows and smoke reminder** blueprint tells you which windows and doors are open when smoke arrives, for example *"PM2.5 is 80 µg/m³. Still open: Bedroom window."*, and when it's forecast in the next 24 hours. It also warns you if one is opened while it's smoky, and says when you can air out the house again. If nothing is open, it doesn't bother you with the first two.
+
+[![Open your Home Assistant instance and import the CWFIS windows and smoke reminder blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fsoullink9%2FHA-Marketplace-CWFIS%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcwfis%2Fsmoke_window_reminder.yaml)
+
+Forecast and airing out messages are held until morning (8 AM unless you change it). Smoke that's already here is announced at any hour.
+
 ## Map images and alert history
 
 - **Map image:** add a **Picture entity** card and pick, for example, `image.cwfis_fire_danger_map`. Putting it in a grid next to the markers map works well.
@@ -124,6 +154,6 @@ To build your own instead of using the blueprint, trigger on the **CWFIS Fire al
 
 ## Other useful automations
 
-- **Smoke tomorrow:** use a **Numeric state** trigger on **Smoke forecast PM2.5 (24h max)** going above 35, to get a reminder to close the windows or change the furnace filter.
-- **Smoke now:** use a **State** trigger on **Wildfire smoke** turning **on**, to turn on an air purifier or close the windows.
+- **Smoke tomorrow:** use a **Numeric state** trigger on **Smoke forecast PM2.5 (24h max)** going above 35, to get a reminder to change the furnace filter.
+- **Wildfire smoke only:** use a **State** trigger on **Wildfire smoke** turning **on**, for something that should happen only when a fire is the likely cause.
 - **Daily growth:** use a **Derivative** helper (created in the UI) on **Area burned** to see hectares burned per day.
